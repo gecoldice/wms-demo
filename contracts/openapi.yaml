@@ -1,0 +1,555 @@
+﻿openapi: 3.0.3
+info:
+  title: WMS Demo API
+  version: 0.1.0
+  description: master inventory inbound outbound stocktake auth (synced with NestJS impl)
+servers:
+  - url: http://localhost:3000/api
+paths:
+  /health:
+    get:
+      tags: [system]
+      responses:
+        '200':
+          description: OK
+  /auth/login:
+    post:
+      tags: [auth]
+      responses:
+        '200':
+          description: Token
+  /operation-logs:
+    get:
+      tags: [auth]
+      responses:
+        '200':
+          description: Logs
+  /org/tree:
+    get:
+      tags: [master]
+      responses:
+        '200':
+          description: Organization tree
+  /regions:
+    get:
+      tags: [master]
+      responses:
+        '200':
+          description: OK
+    post:
+      tags: [master]
+      responses:
+        '201':
+          description: Created
+  /warehouses:
+    get:
+      tags: [master]
+      responses:
+        '200':
+          description: OK
+    post:
+      tags: [master]
+      responses:
+        '201':
+          description: Created
+  /compartments:
+    get:
+      tags: [master]
+      responses:
+        '200':
+          description: OK
+    post:
+      tags: [master]
+      responses:
+        '201':
+          description: Created
+  /zones:
+    get:
+      tags: [master]
+      responses:
+        '200':
+          description: OK
+    post:
+      tags: [master]
+      responses:
+        '201':
+          description: Created
+  /locations:
+    get:
+      tags: [master]
+      responses:
+        '200':
+          description: OK
+    post:
+      tags: [master]
+      responses:
+        '201':
+          description: Created
+  /owners:
+    get:
+      tags: [master]
+      responses:
+        '200':
+          description: OK
+    post:
+      tags: [master]
+      responses:
+        '201':
+          description: Created
+  /suppliers:
+    get:
+      tags: [master]
+      responses:
+        '200':
+          description: OK
+    post:
+      tags: [master]
+      responses:
+        '201':
+          description: Created
+  /customers:
+    get:
+      tags: [master]
+      responses:
+        '200':
+          description: OK
+    post:
+      tags: [master]
+      responses:
+        '201':
+          description: Created
+  /skus:
+    get:
+      tags: [master]
+      responses:
+        '200':
+          description: OK
+    post:
+      tags: [master]
+      responses:
+        '201':
+          description: Created
+  /dicts/{type}:
+    get:
+      tags: [master]
+      parameters:
+        - name: type
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [packaging-types, cargo-types, goods-status]
+      responses:
+        '200':
+          description: OK
+  /inventory/query:
+    get:
+      tags: [inventory]
+      parameters:
+        - name: ownerId
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Paginated inventory rows
+  /inventory/adjust:
+    post:
+      tags: [inventory]
+      responses:
+        '200':
+          description: Adjustment transaction
+  /inventory/transactions:
+    get:
+      tags: [inventory]
+      responses:
+        '200':
+          description: Paginated transactions
+  /inbound-asn:
+    get:
+      tags: [inbound]
+      responses:
+        '200':
+          description: OK
+    post:
+      tags: [inbound]
+      responses:
+        '201':
+          description: Created
+  /inbound-orders:
+    get:
+      tags: [inbound]
+      responses:
+        '200':
+          description: OK
+    post:
+      tags: [inbound]
+      responses:
+        '201':
+          description: Created
+  /inbound-orders/query:
+    get:
+      tags: [inbound]
+      responses:
+        '200':
+          description: Paginated inbound orders
+  /inbound-orders/{id}:
+    get:
+      tags: [inbound]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Inbound order detail
+  /inbound-orders/{id}/submit:
+    post:
+      tags: [inbound]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Submitted
+  /inbound-orders/{id}/cancel:
+    post:
+      tags: [inbound]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Cancelled
+  /inbound-orders/{id}/start-receive:
+    post:
+      tags: [inbound]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Receiving started
+  /inbound-orders/{id}/receive:
+    post:
+      tags: [inbound]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [lines]
+              properties:
+                lines:
+                  type: array
+                  items:
+                    type: object
+                    required: [lineId, locationId, qty, idempotency_key]
+                    properties:
+                      lineId:
+                        type: string
+                        format: uuid
+                      locationId:
+                        type: string
+                        format: uuid
+                      qty:
+                        type: number
+                      goodsStatusCode:
+                        type: string
+                      idempotency_key:
+                        type: string
+                      idempotencyKey:
+                        type: string
+      responses:
+        '200':
+          description: Received
+  /inbound-orders/{id}/putaway-tasks:
+    post:
+      tags: [inbound]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Putaway tasks created
+  /putaway-tasks:
+    get:
+      tags: [inbound]
+      responses:
+        '200':
+          description: Putaway task list
+  /putaway-tasks/{id}/confirm:
+    post:
+      tags: [inbound]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Putaway confirmed
+  /outbound-orders:
+    get:
+      tags: [outbound]
+      responses:
+        '200':
+          description: OK
+    post:
+      tags: [outbound]
+      responses:
+        '201':
+          description: Created
+  /outbound-orders/query:
+    get:
+      tags: [outbound]
+      responses:
+        '200':
+          description: Paginated outbound orders
+  /outbound-orders/{id}:
+    get:
+      tags: [outbound]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Outbound order detail
+  /outbound-orders/{id}/submit:
+    post:
+      tags: [outbound]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Submitted
+  /outbound-orders/{id}/cancel:
+    post:
+      tags: [outbound]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Cancelled
+  /outbound-orders/{id}/allocate:
+    post:
+      tags: [outbound]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Allocated
+  /outbound-orders/{id}/pick:
+    post:
+      tags: [outbound]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Picked
+  /outbound-orders/{id}/verify:
+    post:
+      tags: [outbound]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Verified
+  /outbound-orders/{id}/confirm-ship:
+    post:
+      tags: [outbound]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Completed
+  /stocktakes:
+    get:
+      tags: [stocktake]
+      responses:
+        '200':
+          description: Stocktake list
+    post:
+      tags: [stocktake]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ownerId, warehouseId, type]
+              properties:
+                ownerId:
+                  type: string
+                  format: uuid
+                warehouseId:
+                  type: string
+                  format: uuid
+                type:
+                  type: string
+                  enum: [SIMPLE, DYNAMIC, FULL]
+                scope:
+                  type: object
+                  properties:
+                    locationIds:
+                      type: array
+                      items:
+                        type: string
+                        format: uuid
+                    skuIds:
+                      type: array
+                      items:
+                        type: string
+                        format: uuid
+                    ownerMaterialNos:
+                      type: array
+                      items:
+                        type: string
+                dynamicDays:
+                  type: integer
+      responses:
+        '201':
+          description: Created
+  /stocktakes/{id}:
+    get:
+      tags: [stocktake]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Stocktake detail
+  /stocktakes/{id}/freeze:
+    post:
+      tags: [stocktake]
+      description: FULL stocktake only — freeze outbound allocation
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Frozen
+  /stocktakes/{id}/count:
+    post:
+      tags: [stocktake]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [lines]
+              properties:
+                lines:
+                  type: array
+                  items:
+                    type: object
+                    required: [lineId, countedQty]
+                    properties:
+                      lineId:
+                        type: string
+                        format: uuid
+                      countedQty:
+                        type: number
+      responses:
+        '200':
+          description: Count recorded
+  /stocktakes/{id}/complete:
+    post:
+      tags: [stocktake]
+      description: Apply diffs via inventory adjustment records
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Completed
+tags:
+  - name: auth
+  - name: master
+  - name: inventory
+  - name: inbound
+  - name: outbound
+  - name: stocktake
+  - name: system

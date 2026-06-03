@@ -1,0 +1,946 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider          = "postgresql"
+  url               = env("DATABASE_URL")
+  shadowDatabaseUrl = env("SHADOW_DATABASE_URL")
+}
+
+// ========== Organization ==========
+
+model Region {
+  id         String      @id @default(uuid()) @db.Uuid
+  code       String      @unique @db.VarChar(32)
+  name       String      @db.VarChar(128)
+  createdAt  DateTime    @default(now()) @map("created_at")
+  updatedAt  DateTime    @updatedAt @map("updated_at")
+  warehouses Warehouse[]
+
+  @@map("regions")
+}
+
+model Warehouse {
+  id        String         @id @default(uuid()) @db.Uuid
+  regionId  String         @map("region_id") @db.Uuid
+  code      String         @db.VarChar(32)
+  name      String         @db.VarChar(128)
+  address   String?
+  isActive  Boolean        @default(true) @map("is_active")
+  createdAt DateTime       @default(now()) @map("created_at")
+  updatedAt DateTime       @updatedAt @map("updated_at")
+  region    Region         @relation(fields: [regionId], references: [id])
+  compartments Compartment[]
+  inventories Inventory[]
+  dockBerths  DockBerth[]
+  appointments DriverAppointment[]
+
+  @@unique([regionId, code])
+  @@map("warehouses")
+}
+
+model Compartment {
+  id                   String   @id @default(uuid()) @db.Uuid
+  warehouseId          String   @map("warehouse_id") @db.Uuid
+  code                 String   @db.VarChar(32)
+  name                 String   @db.VarChar(128)
+  category             String?  @db.VarChar(64)
+  billingMode          String?  @map("billing_mode") @db.VarChar(64)
+  palletCapacity       Int?     @map("pallet_capacity")
+  maxStorageTons       Decimal? @map("max_storage_tons") @db.Decimal(12, 3)
+  areaSqm              Decimal? @map("area_sqm") @db.Decimal(12, 2)
+  temperatureType      String?  @map("temperature_type") @db.VarChar(64)
+  requiredTemperature  Decimal? @map("required_temperature") @db.Decimal(5, 2)
+  hazardStorageType    String?  @map("hazard_storage_type") @db.VarChar(64)
+  storageType          String?  @map("storage_type") @db.VarChar(64)
+  fireRisk             String?  @map("fire_risk") @db.VarChar(64)
+  fireFightingMeasures String?  @map("fire_fighting_measures")
+  ghsCategory          String?  @map("ghs_category") @db.VarChar(128)
+  qualifications       Json?
+  managerName          String?  @map("manager_name") @db.VarChar(64)
+  managerPhone         String?  @map("manager_phone") @db.VarChar(32)
+  managerEmail         String?  @map("manager_email") @db.VarChar(128)
+  operationTeam        String?  @map("operation_team") @db.VarChar(128)
+  equipment            String?
+  marketNature         String?  @map("market_nature") @db.VarChar(64)
+  marketPosition       String?  @map("market_position") @db.VarChar(64)
+  isYard               Boolean  @default(false) @map("is_yard")
+  warehouseAreaSqm     Decimal? @map("warehouse_area_sqm") @db.Decimal(12, 2)
+  yardAreaSqm          Decimal? @map("yard_area_sqm") @db.Decimal(12, 2)
+  specialServices      String?  @map("special_services")
+  isActive             Boolean  @default(true) @map("is_active")
+  createdAt            DateTime @default(now()) @map("created_at")
+  updatedAt            DateTime @updatedAt @map("updated_at")
+  warehouse            Warehouse @relation(fields: [warehouseId], references: [id])
+  zones                Zone[]
+  locations            Location[]
+
+  @@unique([warehouseId, code])
+  @@map("compartments")
+}
+
+model Zone {
+  id            String      @id @default(uuid()) @db.Uuid
+  compartmentId String      @map("compartment_id") @db.Uuid
+  code          String      @db.VarChar(32)
+  name          String      @db.VarChar(64)
+  zoneType      String      @map("zone_type") @db.VarChar(32)
+  isActive      Boolean     @default(true) @map("is_active")
+  createdAt     DateTime    @default(now()) @map("created_at")
+  updatedAt     DateTime    @updatedAt @map("updated_at")
+  compartment   Compartment @relation(fields: [compartmentId], references: [id])
+  locations     Location[]
+  inventories   Inventory[]
+
+  @@unique([compartmentId, code])
+  @@map("zones")
+}
+
+model Location {
+  id            String      @id @default(uuid()) @db.Uuid
+  zoneId        String      @map("zone_id") @db.Uuid
+  compartmentId String      @map("compartment_id") @db.Uuid
+  code          String      @unique @db.VarChar(64)
+  aisle         String?     @db.VarChar(16)
+  bay           String?     @db.VarChar(16)
+  level         String?     @db.VarChar(16)
+  maxWeightKg   Decimal?    @map("max_weight_kg") @db.Decimal(12, 3)
+  maxVolumeCbm  Decimal?    @map("max_volume_cbm") @db.Decimal(12, 3)
+  isActive      Boolean     @default(true) @map("is_active")
+  isLocked      Boolean     @default(false) @map("is_locked")
+  createdAt     DateTime    @default(now()) @map("created_at")
+  updatedAt     DateTime    @updatedAt @map("updated_at")
+  zone          Zone        @relation(fields: [zoneId], references: [id])
+  compartment   Compartment @relation(fields: [compartmentId], references: [id])
+  inventories   Inventory[]
+
+  @@index([zoneId])
+  @@index([compartmentId])
+  @@map("locations")
+}
+
+// ========== Partners & SKU ==========
+
+model Owner {
+  id                 String            @id @default(uuid()) @db.Uuid
+  code               String            @unique @db.VarChar(32)
+  name               String            @db.VarChar(128)
+  defaultGoodsStatus String            @default("PENDING_QC") @map("default_goods_status") @db.VarChar(32)
+  billingConfig      Json?             @map("billing_config")
+  isActive           Boolean           @default(true) @map("is_active")
+  createdAt          DateTime          @default(now()) @map("created_at")
+  updatedAt          DateTime          @updatedAt @map("updated_at")
+  skus               Sku[]
+  suppliers          Supplier[]
+  customers          Customer[]
+  inventories        Inventory[]
+  ownerDataScopes    OwnerDataScope[]
+  inboundAsns        InboundAsn[]
+  inboundOrders      InboundOrder[]
+  outboundOrders     OutboundOrder[]
+  wmsExceptions      WmsException[]
+
+  @@map("owners")
+}
+
+model Supplier {
+  id        String   @id @default(uuid()) @db.Uuid
+  ownerId   String   @map("owner_id") @db.Uuid
+  code      String   @db.VarChar(32)
+  name      String   @db.VarChar(128)
+  contact   String?
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+  owner     Owner    @relation(fields: [ownerId], references: [id])
+
+  @@unique([ownerId, code])
+  @@map("suppliers")
+}
+
+model Customer {
+  id        String   @id @default(uuid()) @db.Uuid
+  ownerId   String   @map("owner_id") @db.Uuid
+  code      String   @db.VarChar(32)
+  name      String   @db.VarChar(128)
+  contact   String?
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+  owner     Owner    @relation(fields: [ownerId], references: [id])
+  outboundOrders OutboundOrder[]
+
+  @@unique([ownerId, code])
+  @@map("customers")
+}
+
+model DictPackagingType {
+  code   String @id @db.VarChar(32)
+  nameCn String @map("name_cn") @db.VarChar(64)
+  nameEn String @map("name_en") @db.VarChar(64)
+  skus   Sku[]
+
+  @@map("dict_packaging_types")
+}
+
+model DictCargoType {
+  code String @id @db.VarChar(8)
+  name String @db.VarChar(64)
+  skus Sku[]
+
+  @@map("dict_cargo_types")
+}
+
+model DictGoodsStatus {
+  code        String      @id @db.VarChar(32)
+  name        String      @db.VarChar(64)
+  allocatable Boolean     @default(true)
+  inventories Inventory[]
+
+  @@map("dict_goods_status")
+}
+
+model Sku {
+  id                     String              @id @default(uuid()) @db.Uuid
+  ownerId                String              @map("owner_id") @db.Uuid
+  materialNo             String              @map("material_no") @db.VarChar(64)
+  companyMaterialNo      String              @unique @map("company_material_no") @db.VarChar(64)
+  mnemonicCode           String?             @map("mnemonic_code") @db.VarChar(64)
+  cargoCategory          String?             @map("cargo_category") @db.VarChar(64)
+  barcode                String              @db.VarChar(128)
+  nameCn                 String              @map("name_cn") @db.VarChar(256)
+  nameEn                 String              @map("name_en") @db.VarChar(256)
+  spec                   String?             @db.VarChar(128)
+  unit                   String              @db.VarChar(32)
+  cargoTypeCode          String              @map("cargo_type_code") @db.VarChar(8)
+  packagingTypeCode      String?             @map("packaging_type_code") @db.VarChar(32)
+  isChemical             Boolean             @default(false) @map("is_chemical")
+  isDangerousGoods       Boolean             @default(false) @map("is_dangerous_goods")
+  skuStatus              String              @default("DRAFT") @map("sku_status") @db.VarChar(32)
+  batchManaged           Boolean             @default(false) @map("batch_managed")
+  fifoManaged            Boolean             @default(false) @map("fifo_managed")
+  temperatureManaged     Boolean             @default(false) @map("temperature_managed")
+  tempMin                Decimal?            @map("temp_min") @db.Decimal(5, 2)
+  tempMax                Decimal?            @map("temp_max") @db.Decimal(5, 2)
+  tempUnit               String?             @default("摄氏度") @map("temp_unit") @db.VarChar(16)
+  expiryManaged          Boolean             @default(false) @map("expiry_managed")
+  expiryUnit             String?             @map("expiry_unit") @db.VarChar(8)
+  weightUnit             String?             @map("weight_unit") @db.VarChar(16)
+  volumeUnit             String?             @map("volume_unit") @db.VarChar(16)
+  lengthUnit             String?             @map("length_unit") @db.VarChar(16)
+  baseWeight             Decimal?            @map("base_weight") @db.Decimal(18, 6)
+  baseVolume             Decimal?            @map("base_volume") @db.Decimal(18, 6)
+  dimensions             String?             @db.VarChar(128)
+  model                  String?             @db.VarChar(64)
+  style                  String?             @db.VarChar(64)
+  color                  String?             @db.VarChar(64)
+  material               String?             @db.VarChar(64)
+  maxStock               Decimal?            @map("max_stock") @db.Decimal(18, 6)
+  minStock               Decimal?            @map("min_stock") @db.Decimal(18, 6)
+  maxStockUnit           String?             @map("max_stock_unit") @db.VarChar(8)
+  minStockUnit           String?             @map("min_stock_unit") @db.VarChar(8)
+  storageType            String?             @map("storage_type") @db.VarChar(32)
+  temperatureControlType String?             @map("temperature_control_type") @db.VarChar(64)
+  shelfLifeDays          Int?                @map("shelf_life_days")
+  subtitle               String?             @db.VarChar(256)
+  brand                  String?             @db.VarChar(64)
+  goodsStatus            String?             @map("goods_status") @db.VarChar(64)
+  imageUrl               String?             @map("image_url") @db.VarChar(512)
+  categoryLevel1         String?             @map("category_level1") @db.VarChar(64)
+  categoryLevel2         String?             @map("category_level2") @db.VarChar(64)
+  categoryLevel3         String?             @map("category_level3") @db.VarChar(64)
+  serialManaged          Boolean             @default(false) @map("serial_managed")
+  warningDays            Int?                @map("warning_days")
+  safetyStock            Decimal?            @map("safety_stock") @db.Decimal(18, 6)
+  safetyStockUnit        String?             @map("safety_stock_unit") @db.VarChar(8)
+  pickPriority           Int?                @map("pick_priority")
+  putawayPriority        Int?                @map("putaway_priority")
+  forbiddenZones         String?             @map("forbidden_zones")
+  humidityMin            Decimal?            @map("humidity_min") @db.Decimal(5, 2)
+  humidityMax            Decimal?            @map("humidity_max") @db.Decimal(5, 2)
+  isFragile              Boolean             @default(false) @map("is_fragile")
+  isValuable             Boolean             @default(false) @map("is_valuable")
+  isColdChain            Boolean             @default(false) @map("is_cold_chain")
+  stackingRequirement    String?             @map("stacking_requirement")
+  length                 Decimal?            @db.Decimal(18, 6)
+  width                  Decimal?            @db.Decimal(18, 6)
+  height                 Decimal?            @db.Decimal(18, 6)
+  netWeight              Decimal?            @map("net_weight") @db.Decimal(18, 6)
+  grossWeight            Decimal?            @map("gross_weight") @db.Decimal(18, 6)
+  packagingSpec          String?             @map("packaging_spec") @db.VarChar(128)
+  cartonSpec             String?             @map("carton_spec") @db.VarChar(128)
+  palletStandard         String?             @map("pallet_standard") @db.VarChar(128)
+  costPrice              Decimal?            @map("cost_price") @db.Decimal(18, 6)
+  salePrice              Decimal?            @map("sale_price") @db.Decimal(18, 6)
+  taxRate                Decimal?            @map("tax_rate") @db.Decimal(8, 4)
+  costMethod             String?             @map("cost_method") @db.VarChar(32)
+  companyEntity          String?             @map("company_entity") @db.VarChar(64)
+  remark                 String?
+  extendedAttributes     Json?               @map("extended_attributes")
+  isActive               Boolean             @default(true) @map("is_active")
+  createdAt              DateTime            @default(now()) @map("created_at")
+  updatedAt              DateTime            @updatedAt @map("updated_at")
+  owner                  Owner               @relation(fields: [ownerId], references: [id])
+  cargoType              DictCargoType       @relation(fields: [cargoTypeCode], references: [code])
+  packagingType          DictPackagingType?  @relation(fields: [packagingTypeCode], references: [code])
+  dgAttributes           SkuDgAttributes?
+  inventories            Inventory[]
+  inboundOrderLines      InboundOrderLine[]
+  outboundOrderLines     OutboundOrderLine[]
+  iqcInspections         IqcInspection[]
+
+  @@unique([ownerId, materialNo])
+  @@index([ownerId, barcode])
+  @@map("skus")
+}
+
+model UnitDefinition {
+  id          String   @id @default(uuid()) @db.Uuid
+  category    String   @db.VarChar(32)
+  subCategory String   @map("sub_category") @db.VarChar(32)
+  unitCode    String   @map("unit_code") @db.VarChar(64)
+  unitSymbol  String?  @map("unit_symbol") @db.VarChar(32)
+  nameCn      String   @map("name_cn") @db.VarChar(128)
+  nameEn      String?  @map("name_en") @db.VarChar(128)
+  remark      String?
+  createdBy   String?  @map("created_by") @db.VarChar(64)
+  createdById String?  @map("created_by_id") @db.VarChar(64)
+  updatedBy   String?  @map("updated_by") @db.VarChar(64)
+  updatedById String?  @map("updated_by_id") @db.VarChar(64)
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  @@unique([category, subCategory, unitCode])
+  @@index([category, subCategory])
+  @@map("unit_definitions")
+}
+
+/// 前端主数据配置（分类树、单位目录、仓库扩展等）键值持久化
+model MasterConfigEntry {
+  key       String   @id @db.VarChar(128)
+  value     Json
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("master_config_entries")
+}
+
+model SkuDgAttributes {
+  skuId              String  @id @map("sku_id") @db.Uuid
+  unNo               String? @map("un_no") @db.VarChar(16)
+  casNo              String? @map("cas_no") @db.VarChar(32)
+  flashPoint         String? @map("flash_point") @db.VarChar(32)
+  pg                 String? @db.VarChar(8)
+  dgClass            String? @map("dg_class") @db.VarChar(32)
+  ownerClass         String? @map("owner_class") @db.VarChar(32)
+  subsidiaryRisk     String? @map("subsidiary_risk") @db.VarChar(32)
+  acidBaseType       String? @map("acid_base_type") @db.VarChar(32)
+  fireRisk           String? @map("fire_risk") @db.VarChar(64)
+  fireFightingMeasures String? @map("fire_fighting_measures")
+  ghsCategory        String? @map("ghs_category") @db.VarChar(128)
+  psn                String? @db.VarChar(256)
+  marinePollutant    String? @map("marine_pollutant") @db.VarChar(32)
+  organicInorganic   String? @map("organic_inorganic") @db.VarChar(32)
+  reportThreshold    Decimal? @map("report_threshold") @db.Decimal(18, 6)
+  shanghaiRestrict   String? @map("shanghai_restrict") @db.VarChar(64)
+  density            Decimal? @db.Decimal(18, 6)
+  densityUnit        String? @map("density_unit") @db.VarChar(16)
+  concentration      String? @db.VarChar(64)
+  tankType           String? @map("tank_type") @db.VarChar(64)
+  sadtSapt           String? @map("sadt_sapt") @db.VarChar(64)
+  item2828           String? @map("item_2828") @db.VarChar(32)
+  mixingTaboo        String? @map("mixing_taboo")
+  physicalForm       String? @map("physical_form") @db.VarChar(64)
+  otherAttrs         String? @map("other_attrs")
+  monitoredChemical  Boolean @default(false) @map("monitored_chemical")
+  specialControlled  Boolean @default(false) @map("special_controlled")
+  keySupervised      Boolean @default(false) @map("key_supervised")
+  isMixture          Boolean @default(false) @map("is_mixture")
+  explosivePrecursor Boolean @default(false) @map("explosive_precursor")
+  drugPrecursor      Boolean @default(false) @map("drug_precursor")
+  highlyToxic        Boolean @default(false) @map("highly_toxic")
+  isRepackaged       Boolean @default(false) @map("is_repackaged")
+  ghsHazardCategories String? @map("ghs_hazard_categories") @db.VarChar(256)
+  ghsHazardItems      String? @map("ghs_hazard_items") @db.VarChar(256)
+  ghsHazardClasses    String? @map("ghs_hazard_classes") @db.VarChar(256)
+  pictogramCodes      String? @map("pictogram_codes") @db.VarChar(64)
+  pictogramNames      String? @map("pictogram_names") @db.VarChar(128)
+  signalWord          String? @map("signal_word") @db.VarChar(16)
+  hStatements         String? @map("h_statements")
+  pStatements         String? @map("p_statements")
+  hazardSummary       String? @map("hazard_summary")
+  boilingPoint        String? @map("boiling_point") @db.VarChar(32)
+  criticalQty         Decimal? @map("critical_qty") @db.Decimal(18, 6)
+  storageZone         String? @map("storage_zone") @db.VarChar(64)
+  storageConditions   String? @map("storage_conditions")
+  stackingLimit       String? @map("stacking_limit")
+  handlingRequirements String? @map("handling_requirements")
+  ppeRequirements     String? @map("ppe_requirements")
+  emergencyMeasures   String? @map("emergency_measures")
+  msdsFileUrl         String? @map("msds_file_url") @db.VarChar(512)
+  msdsFileName        String? @map("msds_file_name") @db.VarChar(256)
+  msdsParseStatus     String? @map("msds_parse_status") @db.VarChar(32)
+  msdsRevisionDate    String? @map("msds_revision_date") @db.VarChar(32)
+  sku                Sku     @relation(fields: [skuId], references: [id], onDelete: Cascade)
+
+  @@map("sku_dg_attributes")
+}
+
+// ========== Auth ==========
+
+model User {
+  id          String           @id @default(uuid()) @db.Uuid
+  username    String           @unique @db.VarChar(64)
+  passwordHash String          @map("password_hash") @db.VarChar(256)
+  displayName String           @map("display_name") @db.VarChar(128)
+  warehouseId String?          @map("warehouse_id") @db.Uuid
+  isActive    Boolean          @default(true) @map("is_active")
+  createdAt   DateTime         @default(now()) @map("created_at")
+  updatedAt   DateTime         @updatedAt @map("updated_at")
+  userRoles   UserRole[]
+  ownerDataScopes OwnerDataScope[]
+  operationLogs OperationLog[]
+
+  @@map("users")
+}
+
+model Role {
+  id        String     @id @default(uuid()) @db.Uuid
+  code      String     @unique @db.VarChar(32)
+  name      String     @db.VarChar(64)
+  userRoles UserRole[]
+
+  @@map("roles")
+}
+
+model UserRole {
+  userId String @map("user_id") @db.Uuid
+  roleId String @map("role_id") @db.Uuid
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role   Role   @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@id([userId, roleId])
+  @@map("user_roles")
+}
+
+model OwnerDataScope {
+  userId  String @map("user_id") @db.Uuid
+  ownerId String @map("owner_id") @db.Uuid
+  user    User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  owner   Owner  @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  @@id([userId, ownerId])
+  @@map("owner_data_scope")
+}
+
+// ========== Inventory ==========
+
+model Inventory {
+  id                   String          @id @default(uuid()) @db.Uuid
+  ownerId              String          @map("owner_id") @db.Uuid
+  locationId           String          @map("location_id") @db.Uuid
+  skuId                String          @map("sku_id") @db.Uuid
+  qty                  Decimal         @db.Decimal(18, 6)
+  version              Int             @default(0)
+  inventoryKeyHash     String          @unique @map("inventory_key_hash") @db.VarChar(64)
+  customerOrderNo      String?         @map("customer_order_no") @db.VarChar(64)
+  ownerMaterialNo      String          @map("owner_material_no") @db.VarChar(64)
+  batchNo              String?         @map("batch_no") @db.VarChar(64)
+  nameCn               String?         @map("name_cn") @db.VarChar(256)
+  nameEn               String?         @map("name_en") @db.VarChar(256)
+  inboundDate          DateTime?       @map("inbound_date") @db.Date
+  warehouseId          String?         @map("warehouse_id") @db.Uuid
+  zoneId               String?         @map("zone_id") @db.Uuid
+  cargoCategory        String?         @map("cargo_category") @db.VarChar(64)
+  dgClass              String?         @map("dg_class") @db.VarChar(32)
+  goodsStatusCode      String          @map("goods_status_code") @db.VarChar(32)
+  sbu                  String?         @db.VarChar(32)
+  ub                   String?         @db.VarChar(32)
+  purchaseOrderNo      String?         @map("purchase_order_no") @db.VarChar(64)
+  factoryCode          String?         @map("factory_code") @db.VarChar(64)
+  pidNo                String?         @map("pid_no") @db.VarChar(64)
+  bondedType           String?         @map("bonded_type") @db.VarChar(32)
+  palletSlipNo         String?         @map("pallet_slip_no") @db.VarChar(64)
+  palletBarcode        String?         @map("pallet_barcode") @db.VarChar(128)
+  cartonNo             String?         @map("carton_no") @db.VarChar(128)
+  accountingNo         String?         @map("accounting_no") @db.VarChar(64)
+  expiryDate           DateTime?       @map("expiry_date") @db.Date
+  controlType          String?         @map("control_type") @db.VarChar(32)
+  customsDeclarationNo String?         @map("customs_declaration_no") @db.VarChar(64)
+  unNo                 String?         @map("un_no") @db.VarChar(16)
+  ownerBizType         String?         @map("owner_biz_type") @db.VarChar(32)
+  ownerCargoType       String?         @map("owner_cargo_type") @db.VarChar(32)
+  createdAt            DateTime        @default(now()) @map("created_at")
+  updatedAt            DateTime        @updatedAt @map("updated_at")
+  owner                Owner           @relation(fields: [ownerId], references: [id])
+  location             Location        @relation(fields: [locationId], references: [id])
+  sku                  Sku             @relation(fields: [skuId], references: [id])
+  warehouse            Warehouse?      @relation(fields: [warehouseId], references: [id])
+  zone                 Zone?           @relation(fields: [zoneId], references: [id])
+  goodsStatus          DictGoodsStatus @relation(fields: [goodsStatusCode], references: [code])
+  transactions         InventoryTransaction[]
+  pickTasks            PickTask[]
+
+  @@index([ownerId, locationId])
+  @@index([ownerId, ownerMaterialNo, batchNo])
+  @@index([ownerId, goodsStatusCode])
+  @@index([ownerId, customerOrderNo])
+  @@index([locationId])
+  @@map("inventory")
+}
+
+model InventoryTransaction {
+  id                 String    @id @default(uuid()) @db.Uuid
+  ownerId            String    @map("owner_id") @db.Uuid
+  inventoryId        String?   @map("inventory_id") @db.Uuid
+  txnType            String    @map("txn_type") @db.VarChar(32)
+  qtyDelta           Decimal   @map("qty_delta") @db.Decimal(18, 6)
+  qtyBefore          Decimal?  @map("qty_before") @db.Decimal(18, 6)
+  qtyAfter           Decimal?  @map("qty_after") @db.Decimal(18, 6)
+  locationIdFrom     String?   @map("location_id_from") @db.Uuid
+  locationIdTo       String?   @map("location_id_to") @db.Uuid
+  refType            String?   @map("ref_type") @db.VarChar(32)
+  refId              String?   @map("ref_id") @db.Uuid
+  refLineId          String?   @map("ref_line_id") @db.Uuid
+  goodsStatusBefore  String?   @map("goods_status_before") @db.VarChar(32)
+  goodsStatusAfter   String?   @map("goods_status_after") @db.VarChar(32)
+  idempotencyKey     String?   @unique @map("idempotency_key") @db.VarChar(128)
+  operatorId         String?   @map("operator_id") @db.Uuid
+  remark             String?
+  createdAt          DateTime  @default(now()) @map("created_at")
+  inventory          Inventory? @relation(fields: [inventoryId], references: [id])
+
+  @@index([ownerId, createdAt(sort: Desc)])
+  @@index([refType, refId])
+  @@map("inventory_transactions")
+}
+
+// ========== Inbound ==========
+
+model InboundAsn {
+  id                  String         @id @default(uuid()) @db.Uuid
+  ownerId             String         @map("owner_id") @db.Uuid
+  asnNo               String         @unique @map("asn_no") @db.VarChar(64)
+  supplierId          String?        @map("supplier_id") @db.Uuid
+  expectedArrivalDate DateTime?      @map("expected_arrival_date") @db.Date
+  purchaseOrderNo     String?        @map("purchase_order_no") @db.VarChar(64)
+  factoryCode         String?        @map("factory_code") @db.VarChar(64)
+  status              String         @default("OPEN") @db.VarChar(32)
+  createdAt           DateTime       @default(now()) @map("created_at")
+  updatedAt           DateTime       @updatedAt @map("updated_at")
+  owner               Owner          @relation(fields: [ownerId], references: [id])
+  inboundOrders       InboundOrder[]
+
+  @@index([ownerId])
+  @@map("inbound_asn")
+}
+
+model InboundOrder {
+  id                String             @id @default(uuid()) @db.Uuid
+  ownerId           String             @map("owner_id") @db.Uuid
+  orderNo           String             @unique @map("order_no") @db.VarChar(64)
+  asnId             String?            @map("asn_id") @db.Uuid
+  warehouseId       String             @map("warehouse_id") @db.Uuid
+  purchaseOrderNo   String?            @map("purchase_order_no") @db.VarChar(64)
+  customerOrderNo   String?            @map("customer_order_no") @db.VarChar(64)
+  deliveryNoteNo    String?            @map("delivery_note_no") @db.VarChar(64)
+  supplierId        String?            @map("supplier_id") @db.Uuid
+  driverPhone       String?            @map("driver_phone") @db.VarChar(32)
+  driverName        String?            @map("driver_name") @db.VarChar(64)
+  expectedArrivalDate DateTime?        @map("expected_arrival_date") @db.Date
+  appointmentId     String?            @unique @map("appointment_id") @db.Uuid
+  notifySentAt      DateTime?          @map("notify_sent_at")
+  status            String             @default("DRAFT") @db.VarChar(32)
+  lockedBy          String?            @map("locked_by") @db.Uuid
+  lockedAt          DateTime?          @map("locked_at")
+  version           Int                @default(0)
+  createdAt         DateTime           @default(now()) @map("created_at")
+  updatedAt         DateTime           @updatedAt @map("updated_at")
+  owner             Owner              @relation(fields: [ownerId], references: [id])
+  asn               InboundAsn?        @relation(fields: [asnId], references: [id])
+  appointment       DriverAppointment? @relation(fields: [appointmentId], references: [id])
+  lines             InboundOrderLine[]
+  receiveLines      ReceiveLine[]
+  putawayTasks      PutawayTask[]
+  iqcInspections    IqcInspection[]
+  palletLabels      PalletLabel[]
+
+  @@index([ownerId, status])
+  @@index([deliveryNoteNo])
+  @@index([purchaseOrderNo])
+  @@map("inbound_orders")
+}
+
+model InboundOrderLine {
+  id              String       @id @default(uuid()) @db.Uuid
+  inboundOrderId  String       @map("inbound_order_id") @db.Uuid
+  skuId           String       @map("sku_id") @db.Uuid
+  ownerMaterialNo String       @map("owner_material_no") @db.VarChar(64)
+  batchNo         String?      @map("batch_no") @db.VarChar(64)
+  expectedQty     Decimal      @map("expected_qty") @db.Decimal(18, 6)
+  receivedQty     Decimal      @default(0) @map("received_qty") @db.Decimal(18, 6)
+  requiresQc      Boolean      @default(false) @map("requires_qc")
+  productionDate  DateTime?    @map("production_date") @db.Date
+  expiryDate      DateTime?    @map("expiry_date") @db.Date
+  inboundOrder    InboundOrder @relation(fields: [inboundOrderId], references: [id], onDelete: Cascade)
+  sku             Sku          @relation(fields: [skuId], references: [id])
+  receiveLines    ReceiveLine[]
+  iqcInspections  IqcInspection[]
+  palletLabels    PalletLabel[]
+
+  @@index([inboundOrderId])
+  @@map("inbound_order_lines")
+}
+
+model ReceiveLine {
+  id               String           @id @default(uuid()) @db.Uuid
+  inboundOrderId   String           @map("inbound_order_id") @db.Uuid
+  lineId           String           @map("line_id") @db.Uuid
+  ownerId          String           @map("owner_id") @db.Uuid
+  locationId       String           @map("location_id") @db.Uuid
+  qty              Decimal          @db.Decimal(18, 6)
+  goodsStatusCode  String           @map("goods_status_code") @db.VarChar(32)
+  palletBarcode    String?          @map("pallet_barcode") @db.VarChar(128)
+  cartonNo         String?          @map("carton_no") @db.VarChar(128)
+  idempotencyKey   String           @unique @map("idempotency_key") @db.VarChar(128)
+  operatorId       String?          @map("operator_id") @db.Uuid
+  receivedAt       DateTime         @default(now()) @map("received_at")
+  inboundOrder     InboundOrder     @relation(fields: [inboundOrderId], references: [id])
+  line             InboundOrderLine @relation(fields: [lineId], references: [id])
+  putawayTasks     PutawayTask[]
+
+  @@index([inboundOrderId])
+  @@map("receive_lines")
+}
+
+model PutawayTask {
+  id              String      @id @default(uuid()) @db.Uuid
+  inboundOrderId  String      @map("inbound_order_id") @db.Uuid
+  receiveLineId   String      @map("receive_line_id") @db.Uuid
+  fromLocationId  String      @map("from_location_id") @db.Uuid
+  toLocationId    String      @map("to_location_id") @db.Uuid
+  qty             Decimal     @db.Decimal(18, 6)
+  status          String      @default("PENDING") @db.VarChar(32)
+  confirmedAt     DateTime?   @map("confirmed_at")
+  operatorId      String?     @map("operator_id") @db.Uuid
+  inboundOrder    InboundOrder @relation(fields: [inboundOrderId], references: [id])
+  receiveLine     ReceiveLine @relation(fields: [receiveLineId], references: [id])
+
+  @@index([inboundOrderId])
+  @@map("putaway_tasks")
+}
+
+model IqcInspection {
+  id             String            @id @default(uuid()) @db.Uuid
+  inboundOrderId String            @map("inbound_order_id") @db.Uuid
+  lineId         String            @map("line_id") @db.Uuid
+  skuId          String            @map("sku_id") @db.Uuid
+  requiredQty    Decimal           @map("required_qty") @db.Decimal(18, 6)
+  sampleQty      Decimal?          @map("sample_qty") @db.Decimal(18, 6)
+  result         String?           @db.VarChar(32)
+  status         String            @default("PENDING") @db.VarChar(32)
+  inspectedBy    String?           @map("inspected_by") @db.Uuid
+  inspectedAt    DateTime?         @map("inspected_at")
+  remark         String?
+  createdAt      DateTime          @default(now()) @map("created_at")
+  updatedAt      DateTime          @updatedAt @map("updated_at")
+  inboundOrder   InboundOrder      @relation(fields: [inboundOrderId], references: [id], onDelete: Cascade)
+  line           InboundOrderLine  @relation(fields: [lineId], references: [id], onDelete: Cascade)
+  sku            Sku               @relation(fields: [skuId], references: [id])
+
+  @@index([inboundOrderId])
+  @@map("iqc_inspections")
+}
+
+model PalletLabel {
+  id             String           @id @default(uuid()) @db.Uuid
+  inboundOrderId String           @map("inbound_order_id") @db.Uuid
+  lineId         String           @map("line_id") @db.Uuid
+  barcode        String           @unique @db.VarChar(128)
+  qty            Decimal          @db.Decimal(18, 6)
+  printedAt      DateTime?        @map("printed_at")
+  printedBy      String?          @map("printed_by") @db.Uuid
+  usedAt         DateTime?        @map("used_at")
+  createdAt      DateTime         @default(now()) @map("created_at")
+  inboundOrder   InboundOrder     @relation(fields: [inboundOrderId], references: [id], onDelete: Cascade)
+  line           InboundOrderLine @relation(fields: [lineId], references: [id], onDelete: Cascade)
+
+  @@index([inboundOrderId])
+  @@map("pallet_labels")
+}
+
+model WmsException {
+  id              String    @id @default(uuid()) @db.Uuid
+  ownerId         String    @map("owner_id") @db.Uuid
+  refType         String    @map("ref_type") @db.VarChar(32)
+  refId           String    @map("ref_id") @db.Uuid
+  refNo           String?   @map("ref_no") @db.VarChar(64)
+  skuId           String?   @map("sku_id") @db.Uuid
+  ownerMaterialNo String?   @map("owner_material_no") @db.VarChar(64)
+  exceptionType   String    @map("exception_type") @db.VarChar(64)
+  exceptionQty    Decimal?  @map("exception_qty") @db.Decimal(18, 6)
+  description     String?
+  operatorId      String?   @map("operator_id") @db.Uuid
+  occurredAt      DateTime  @default(now()) @map("occurred_at")
+  handleStatus    String    @default("OPEN") @map("handle_status") @db.VarChar(32)
+  handleResult    String?   @map("handle_result") @db.VarChar(64)
+  handleNote      String?   @map("handle_note")
+  approvedBy      String?   @map("approved_by") @db.Uuid
+  approvedAt      DateTime? @map("approved_at")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+  owner           Owner     @relation(fields: [ownerId], references: [id])
+
+  @@index([ownerId, handleStatus])
+  @@index([refType, refId])
+  @@map("wms_exceptions")
+}
+
+// ========== Appointment (司机预约) ==========
+
+model DockBerth {
+  id          String              @id @default(uuid()) @db.Uuid
+  warehouseId String              @map("warehouse_id") @db.Uuid
+  code        String              @db.VarChar(32)
+  name        String              @db.VarChar(64)
+  capacity    Int                 @default(1)
+  isActive    Boolean             @default(true) @map("is_active")
+  createdAt   DateTime            @default(now()) @map("created_at")
+  updatedAt   DateTime            @updatedAt @map("updated_at")
+  warehouse   Warehouse           @relation(fields: [warehouseId], references: [id])
+  appointments DriverAppointment[]
+
+  @@unique([warehouseId, code])
+  @@map("dock_berths")
+}
+
+model DriverAppointment {
+  id                    String                    @id @default(uuid()) @db.Uuid
+  appointmentNo         String                    @unique @map("appointment_no") @db.VarChar(64)
+  ownerId               String?                   @map("owner_id") @db.Uuid
+  inboundOrderId        String?                   @map("inbound_order_id") @db.Uuid
+  outboundOrderId       String?                   @unique @map("outbound_order_id") @db.Uuid
+  warehouseId           String                    @map("warehouse_id") @db.Uuid
+  dockBerthId           String?                   @map("dock_berth_id") @db.Uuid
+  driverName            String                    @map("driver_name") @db.VarChar(64)
+  driverPhone           String                    @map("driver_phone") @db.VarChar(32)
+  plateNumber           String                    @map("plate_number") @db.VarChar(32)
+  isHazmat              Boolean                   @default(false) @map("is_hazmat")
+  slotDate              DateTime                  @map("slot_date") @db.Date
+  slotStart             String                    @map("slot_start") @db.VarChar(8)
+  slotEnd               String                    @map("slot_end") @db.VarChar(8)
+  busyLevel             String?                   @map("busy_level") @db.VarChar(16)
+  busyScore             Decimal?                  @map("busy_score") @db.Decimal(5, 2)
+  confirmedBusyWarning  Boolean                   @default(false) @map("confirmed_busy_warning")
+  status                String                    @default("DRAFT") @db.VarChar(32)
+  poOrderNo             String?                   @map("po_order_no") @db.VarChar(64)
+  deliveryNoteNo        String?                   @map("delivery_note_no") @db.VarChar(64)
+  idCardUrl             String?                   @map("id_card_url") @db.VarChar(512)
+  drivingLicenseUrl     String?                   @map("driving_license_url") @db.VarChar(512)
+  vehicleLicenseUrl     String?                   @map("vehicle_license_url") @db.VarChar(512)
+  transportPermitUrl    String?                   @map("transport_permit_url") @db.VarChar(512)
+  escortCertUrl         String?                   @map("escort_cert_url") @db.VarChar(512)
+  orderPhotoUrl         String?                   @map("order_photo_url") @db.VarChar(512)
+  vehicleInspectionStatus String?                 @map("vehicle_inspection_status") @db.VarChar(32)
+  geoLat                Decimal?                  @map("geo_lat") @db.Decimal(10, 7)
+  geoLng                Decimal?                  @map("geo_lng") @db.Decimal(10, 7)
+  geoEnteredAt          DateTime?                 @map("geo_entered_at")
+  gateApprovedAt        DateTime?                 @map("gate_approved_at")
+  gateApprovedBy        String?                   @map("gate_approved_by") @db.Uuid
+  feePaid               Boolean                   @default(false) @map("fee_paid")
+  feeApproved           Boolean                   @default(false) @map("fee_approved")
+  checkedInAt           DateTime?                 @map("checked_in_at")
+  completedAt           DateTime?                 @map("completed_at")
+  createdAt             DateTime                  @default(now()) @map("created_at")
+  updatedAt             DateTime                  @updatedAt @map("updated_at")
+  warehouse             Warehouse                 @relation(fields: [warehouseId], references: [id])
+  dockBerth             DockBerth?                @relation(fields: [dockBerthId], references: [id])
+  inboundOrder          InboundOrder?
+  outboundOrder         OutboundOrder?
+  vehiclePhotos         VehicleInspectionPhoto[]
+
+  @@index([warehouseId, slotDate])
+  @@index([plateNumber])
+  @@index([driverPhone])
+  @@index([status])
+  @@map("driver_appointments")
+}
+
+model VehicleInspectionPhoto {
+  id            String            @id @default(uuid()) @db.Uuid
+  appointmentId String            @map("appointment_id") @db.Uuid
+  photoType     String            @map("photo_type") @db.VarChar(32)
+  photoUrl      String            @map("photo_url") @db.VarChar(512)
+  uploadedAt    DateTime          @default(now()) @map("uploaded_at")
+  reviewedBy    String?           @map("reviewed_by") @db.Uuid
+  reviewStatus  String            @default("PENDING") @map("review_status") @db.VarChar(32)
+  reviewNote    String?           @map("review_note")
+  appointment   DriverAppointment @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+
+  @@index([appointmentId])
+  @@map("vehicle_inspection_photos")
+}
+
+// ========== Outbound ==========
+
+model OutboundOrder {
+  id               String             @id @default(uuid()) @db.Uuid
+  ownerId          String             @map("owner_id") @db.Uuid
+  orderNo          String             @unique @map("order_no") @db.VarChar(64)
+  customerId       String?            @map("customer_id") @db.Uuid
+  customerOrderNo  String?            @map("customer_order_no") @db.VarChar(64)
+  warehouseId      String             @map("warehouse_id") @db.Uuid
+  driverPhone      String?            @map("driver_phone") @db.VarChar(32)
+  driverName       String?            @map("driver_name") @db.VarChar(64)
+  appointmentId    String?            @unique @map("appointment_id") @db.Uuid
+  notifySentAt     DateTime?          @map("notify_sent_at")
+  status           String             @default("DRAFT") @db.VarChar(32)
+  lockedBy         String?            @map("locked_by") @db.Uuid
+  lockedAt         DateTime?          @map("locked_at")
+  version          Int                @default(0)
+  createdAt        DateTime           @default(now()) @map("created_at")
+  updatedAt        DateTime           @updatedAt @map("updated_at")
+  owner            Owner              @relation(fields: [ownerId], references: [id])
+  customer         Customer?          @relation(fields: [customerId], references: [id])
+  appointment      DriverAppointment? @relation(fields: [appointmentId], references: [id])
+  lines            OutboundOrderLine[]
+  pickTasks        PickTask[]
+  verifyRecords    VerifyRecord[]
+
+  @@index([ownerId, status])
+  @@index([customerOrderNo])
+  @@map("outbound_orders")
+}
+
+model OutboundOrderLine {
+  id              String        @id @default(uuid()) @db.Uuid
+  outboundOrderId String        @map("outbound_order_id") @db.Uuid
+  skuId           String        @map("sku_id") @db.Uuid
+  ownerMaterialNo String        @map("owner_material_no") @db.VarChar(64)
+  batchNo         String?       @map("batch_no") @db.VarChar(64)
+  orderedQty      Decimal       @map("ordered_qty") @db.Decimal(18, 6)
+  allocatedQty    Decimal       @default(0) @map("allocated_qty") @db.Decimal(18, 6)
+  pickedQty       Decimal       @default(0) @map("picked_qty") @db.Decimal(18, 6)
+  verifiedQty     Decimal       @default(0) @map("verified_qty") @db.Decimal(18, 6)
+  outboundOrder   OutboundOrder @relation(fields: [outboundOrderId], references: [id], onDelete: Cascade)
+  sku             Sku           @relation(fields: [skuId], references: [id])
+  pickTasks       PickTask[]
+
+  @@index([outboundOrderId])
+  @@map("outbound_order_lines")
+}
+
+model PickTask {
+  id              String            @id @default(uuid()) @db.Uuid
+  outboundOrderId String            @map("outbound_order_id") @db.Uuid
+  lineId          String            @map("line_id") @db.Uuid
+  inventoryId     String            @map("inventory_id") @db.Uuid
+  locationId      String            @map("location_id") @db.Uuid
+  qty             Decimal           @db.Decimal(18, 6)
+  status          String            @default("PENDING") @db.VarChar(32)
+  idempotencyKey  String?           @unique @map("idempotency_key") @db.VarChar(128)
+  pickedAt        DateTime?         @map("picked_at")
+  operatorId      String?           @map("operator_id") @db.Uuid
+  outboundOrder   OutboundOrder     @relation(fields: [outboundOrderId], references: [id])
+  line            OutboundOrderLine @relation(fields: [lineId], references: [id])
+  inventory       Inventory         @relation(fields: [inventoryId], references: [id])
+  verifyRecords   VerifyRecord[]
+
+  @@index([outboundOrderId])
+  @@map("pick_tasks")
+}
+
+model VerifyRecord {
+  id              String        @id @default(uuid()) @db.Uuid
+  outboundOrderId String        @map("outbound_order_id") @db.Uuid
+  pickTaskId      String        @map("pick_task_id") @db.Uuid
+  verifiedQty     Decimal       @map("verified_qty") @db.Decimal(18, 6)
+  idempotencyKey  String?       @unique @map("idempotency_key") @db.VarChar(128)
+  operatorId      String?       @map("operator_id") @db.Uuid
+  verifiedAt      DateTime      @default(now()) @map("verified_at")
+  outboundOrder   OutboundOrder @relation(fields: [outboundOrderId], references: [id])
+  pickTask        PickTask      @relation(fields: [pickTaskId], references: [id])
+
+  @@index([outboundOrderId])
+  @@map("verify_records")
+}
+
+// ========== Stocktake ==========
+
+model Stocktake {
+  id               String          @id @default(uuid()) @db.Uuid
+  ownerId          String          @map("owner_id") @db.Uuid
+  warehouseId      String          @map("warehouse_id") @db.Uuid
+  stocktakeNo      String          @unique @map("stocktake_no") @db.VarChar(64)
+  type             String          @db.VarChar(32)
+  status           String          @default("DRAFT") @db.VarChar(32)
+  freezeAllocation Boolean         @default(false) @map("freeze_allocation")
+  createdAt        DateTime        @default(now()) @map("created_at")
+  updatedAt        DateTime        @updatedAt @map("updated_at")
+  lines            StocktakeLine[]
+  adjustments      InventoryAdjustment[]
+
+  @@index([ownerId])
+  @@map("stocktakes")
+}
+
+model StocktakeLine {
+  id           String    @id @default(uuid()) @db.Uuid
+  stocktakeId  String    @map("stocktake_id") @db.Uuid
+  inventoryId  String?   @map("inventory_id") @db.Uuid
+  locationId   String?   @map("location_id") @db.Uuid
+  systemQty    Decimal   @map("system_qty") @db.Decimal(18, 6)
+  countedQty   Decimal?  @map("counted_qty") @db.Decimal(18, 6)
+  isLocked     Boolean   @default(false) @map("is_locked")
+  stocktake    Stocktake @relation(fields: [stocktakeId], references: [id], onDelete: Cascade)
+
+  @@index([stocktakeId])
+  @@map("stocktake_lines")
+}
+
+model InventoryAdjustment {
+  id           String    @id @default(uuid()) @db.Uuid
+  ownerId      String    @map("owner_id") @db.Uuid
+  stocktakeId  String?   @map("stocktake_id") @db.Uuid
+  reasonCode   String    @map("reason_code") @db.VarChar(32)
+  status       String    @default("PENDING") @db.VarChar(32)
+  approvedBy   String?   @map("approved_by") @db.Uuid
+  createdAt    DateTime  @default(now()) @map("created_at")
+  stocktake    Stocktake? @relation(fields: [stocktakeId], references: [id])
+
+  @@index([ownerId])
+  @@map("inventory_adjustments")
+}
+
+// ========== Audit ==========
+
+model OperationLog {
+  id         String   @id @default(uuid()) @db.Uuid
+  userId     String?  @map("user_id") @db.Uuid
+  action     String   @db.VarChar(64)
+  entityType String   @map("entity_type") @db.VarChar(64)
+  entityId   String?  @map("entity_id") @db.Uuid
+  payload    Json?
+  ip         String?  @db.VarChar(64)
+  createdAt  DateTime @default(now()) @map("created_at")
+  user       User?    @relation(fields: [userId], references: [id])
+
+  @@index([entityType, entityId])
+  @@index([createdAt(sort: Desc)])
+  @@map("operation_logs")
+}
+
+model BillingSnapshot {
+  id            String   @id @default(uuid()) @db.Uuid
+  ownerId       String   @map("owner_id") @db.Uuid
+  compartmentId String   @map("compartment_id") @db.Uuid
+  snapshotDate  DateTime @map("snapshot_date") @db.Date
+  palletDays    Decimal? @map("pallet_days") @db.Decimal(18, 6)
+  areaSqmDays   Decimal? @map("area_sqm_days") @db.Decimal(18, 6)
+  tonDays       Decimal? @map("ton_days") @db.Decimal(18, 6)
+  refDoc        Json?    @map("ref_doc")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  @@index([ownerId, snapshotDate])
+  @@map("billing_snapshots")
+}

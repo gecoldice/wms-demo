@@ -1,0 +1,191 @@
+import {
+  AppstoreOutlined,
+  AuditOutlined,
+  BarChartOutlined,
+  BlockOutlined,
+  CalendarOutlined,
+  ClusterOutlined,
+  ContainerOutlined,
+  DashboardOutlined,
+  DatabaseOutlined,
+  DollarOutlined,
+  EditOutlined,
+  EnvironmentOutlined,
+  ExportOutlined,
+  FileTextOutlined,
+  FundOutlined,
+  IdcardOutlined,
+  ImportOutlined,
+  InboxOutlined,
+  LineChartOutlined,
+  LockOutlined,
+  MobileOutlined,
+  RadarChartOutlined,
+  SafetyOutlined,
+  SearchOutlined,
+  SettingOutlined,
+  ShopOutlined,
+  ShoppingCartOutlined,
+  SwapOutlined,
+  TagsOutlined,
+  TeamOutlined,
+  ToolOutlined,
+  UploadOutlined,
+  UserOutlined,
+} from "@ant-design/icons";
+import type { ReactNode } from "react";
+
+/** 叶子菜单：可点击跳转 */
+export interface NavLeaf {
+  key: string;
+  label: string;
+  path: string;
+  icon: ReactNode;
+}
+
+/** 分组菜单：仅展开，不跳转 */
+export interface NavGroup {
+  key: string;
+  label: string;
+  icon: ReactNode;
+  children: NavItem[];
+}
+
+export type NavItem = NavLeaf | NavGroup;
+
+export function isNavGroup(item: NavItem): item is NavGroup {
+  return "children" in item;
+}
+
+function leaf(label: string, path: string, icon: ReactNode): NavLeaf {
+  return { key: path, label, path, icon };
+}
+
+function group(key: string, label: string, icon: ReactNode, children: NavItem[]): NavGroup {
+  return { key, label, icon, children };
+}
+
+/** 完整目录树，参照《目录优化.md》；未实现页面使用占位路由 */
+export const navTree: NavItem[] = [
+  group("profile", "个人中心", <UserOutlined />, [
+    group("profile-settings", "设置", <SettingOutlined />, [
+      leaf("基本信息", "/profile/settings/basic", <IdcardOutlined />),
+      leaf("修改密码", "/profile/settings/password", <LockOutlined />),
+      leaf("系统日志", "/profile/settings/logs", <FileTextOutlined />),
+    ]),
+    group("profile-self", "本人", <UserOutlined />, [
+      leaf("本人信息", "/profile/self", <IdcardOutlined />),
+    ]),
+  ]),
+  group("warehouse", "仓配一体化", <ClusterOutlined />, [
+    group("warehouse-tower", "作战室", <RadarChartOutlined />, [
+      leaf("运营", "/warehouse/tower/ops", <LineChartOutlined />),
+      leaf("人事", "/warehouse/tower/hr", <TeamOutlined />),
+      leaf("安全", "/warehouse/tower/safety", <SafetyOutlined />),
+    ]),
+    group("warehouse-ops", "仓储运营", <InboxOutlined />, [
+      leaf("预约", "/warehouse/ops/appointment", <CalendarOutlined />),
+      group("inbound-group", "入库", <ImportOutlined />, [
+        leaf("入库单", "/inbound", <ImportOutlined />),
+        leaf("上架任务", "/putaway", <UploadOutlined />),
+        leaf("PDA收货", "/pda/receive", <MobileOutlined />),
+      ]),
+      leaf("出库", "/outbound", <ExportOutlined />),
+      group("inventory-group", "库存", <SearchOutlined />, [
+        leaf("库存查询", "/inventory/query", <SearchOutlined />),
+        leaf("库存调整", "/inventory/adjust", <EditOutlined />),
+        leaf("库存流水", "/inventory/transactions", <SwapOutlined />),
+        leaf("盘点", "/stocktake", <AuditOutlined />),
+      ]),
+    ]),
+    leaf("费用账单", "/warehouse/billing", <DollarOutlined />),
+  ]),
+  group("warehouse-procurement", "市场采购", <ShoppingCartOutlined />, [
+    leaf("业务类型", "/warehouse/procurement/business-types", <AppstoreOutlined />),
+    leaf("服务报价", "/warehouse/procurement/service-quote", <TagsOutlined />),
+    leaf("供应商", "/warehouse/procurement/suppliers", <ShopOutlined />),
+  ]),
+  group("sales", "销售中心", <ShopOutlined />, [
+    leaf("作战室", "/sales/tower", <DashboardOutlined />),
+    group("sales-mgmt", "销售管理", <FundOutlined />, [
+      leaf("销售看板", "/sales/dashboard", <BarChartOutlined />),
+      leaf("客户", "/master/partners", <TeamOutlined />),
+      leaf("报价", "/sales/quote", <FileTextOutlined />),
+    ]),
+  ]),
+  group("master-data", "基础数据", <DatabaseOutlined />, [
+    group("master-basic", "基础", <BlockOutlined />, [
+      leaf("SKU", "/master/skus", <ContainerOutlined />),
+      leaf("仓库", "/master/locations", <EnvironmentOutlined />),
+    ]),
+    group("master-config", "配置", <ToolOutlined />, [
+      leaf("单位配置", "/master/config/units", <AppstoreOutlined />),
+      leaf("商品分类", "/master/config/categories", <BlockOutlined />),
+      leaf("型号规格", "/master/config/specs", <TagsOutlined />),
+      leaf("货物状态", "/master/config/status", <AuditOutlined />),
+    ]),
+  ]),
+];
+
+/** 已实现真实页面的路由（其余叶子菜单走占位页） */
+export const implementedPaths = new Set([
+  "/master/partners",
+  "/master/skus",
+  "/master/locations",
+  "/master/config/units",
+  "/master/config/categories",
+  "/master/config/status",
+  "/inventory/query",
+  "/inventory/adjust",
+  "/inventory/transactions",
+  "/inbound",
+  "/putaway",
+  "/warehouse/ops/appointment",
+  "/outbound",
+  "/stocktake",
+  "/pda/receive",
+]);
+
+export function collectLeaves(items: NavItem[], out: NavLeaf[] = []): NavLeaf[] {
+  for (const item of items) {
+    if (isNavGroup(item)) collectLeaves(item.children, out);
+    else out.push(item);
+  }
+  return out;
+}
+
+export function resolveSelectedKey(pathname: string, tree: NavItem[] = navTree): string {
+  const leaves = collectLeaves(tree);
+  let best = "";
+  for (const leafItem of leaves) {
+    if (pathname === leafItem.path || pathname.startsWith(`${leafItem.path}/`)) {
+      if (leafItem.path.length > best.length) best = leafItem.path;
+    }
+  }
+  return best || pathname;
+}
+
+function findOpenKeysRecursive(
+  selectedKey: string,
+  items: NavItem[],
+  ancestors: string[],
+): string[] | null {
+  for (const item of items) {
+    if (!isNavGroup(item)) {
+      if (item.key === selectedKey) return ancestors;
+      continue;
+    }
+    const found = findOpenKeysRecursive(selectedKey, item.children, [...ancestors, item.key]);
+    if (found !== null) return found;
+  }
+  return null;
+}
+
+export function findOpenKeys(selectedKey: string, items: NavItem[]): string[] {
+  return findOpenKeysRecursive(selectedKey, items, []) ?? [];
+}
+
+export const navBrandIcon = <ShopOutlined style={{ fontSize: 22 }} />;
+
+/** @deprecated 扁平列表，仅供兼容 */
+export const navRoutes = collectLeaves(navTree);
