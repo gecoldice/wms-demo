@@ -33,13 +33,16 @@ import {
 import {
   buildStatusCategoryDetailRowsFromStorage,
   STATUS_DETAIL_COLUMNS,
+  TEMPERATURE_DETAIL_COLUMNS,
   type StatusDetailRow,
 } from "./status-detail-rows";
+import { TEMPERATURE_L1_KEY, isTemperatureCategory } from "./status-temperature";
 
 export default function StatusCategoryPage() {
   const [skus, setSkus] = useState<Sku[]>([]);
   const [catalogRevision, setCatalogRevision] = useState(0);
   const [detailSelectedKey, setDetailSelectedKey] = useState<string | null>(null);
+  const [selectedL1Key, setSelectedL1Key] = useState<string | null>(null);
   const statusPanelRef = useRef<StatusCategoryPanelRef>(null);
 
   const bumpCatalog = useCallback(() => setCatalogRevision((v) => v + 1), []);
@@ -49,47 +52,70 @@ export default function StatusCategoryPage() {
     [catalogRevision],
   );
 
+  const filteredDetailRows = useMemo(() => {
+    if (!selectedL1Key) return [];
+    return allDetailRows.filter(
+      (r) => r.level === 2 && r.dirKey.startsWith(`${selectedL1Key}:`),
+    );
+  }, [allDetailRows, selectedL1Key]);
+
+  const selectedL1Label = useMemo(() => {
+    if (!selectedL1Key) return "";
+    const l1o = loadL1LabelOverrides();
+    if (l1o[selectedL1Key]) return l1o[selectedL1Key];
+    const custom = loadCustomL1();
+    return (
+      custom.find((c) => c.key === selectedL1Key)?.label ??
+      DEFAULT_STATUS_CATEGORIES.find((c) => c.key === selectedL1Key)?.label ??
+      selectedL1Key
+    );
+  }, [selectedL1Key, catalogRevision]);
+
   const openEditDetailRow = useCallback((row: StatusDetailRow) => {
     statusPanelRef.current?.openEditDetailRow(row);
   }, []);
 
-  const detailColumns = useMemo(
-    () =>
-      STATUS_DETAIL_COLUMNS.map((col) =>
-        col.dataIndex === "nameCn"
-          ? {
-              ...col,
-              render: (text: string, row: StatusDetailRow) => (
-                <span
-                  className="category-detail-name-cell"
-                  style={{ cursor: "pointer" }}
-                  title="双击编辑"
-                  onDoubleClick={(e) => {
-                    e.stopPropagation();
-                    openEditDetailRow(row);
-                  }}
-                >
-                  {text}
-                </span>
-              ),
-            }
-          : col,
-      ),
-    [openEditDetailRow],
-  );
+  const detailColumns = useMemo(() => {
+    const baseCols =
+      selectedL1Key === TEMPERATURE_L1_KEY ? TEMPERATURE_DETAIL_COLUMNS : STATUS_DETAIL_COLUMNS;
+    return baseCols.map((col) =>
+      col.dataIndex === "nameCn"
+        ? {
+            ...col,
+            render: (text: string, row: StatusDetailRow) => (
+              <span
+                className="category-detail-name-cell"
+                style={{ cursor: "pointer" }}
+                title="双击编辑"
+                onDoubleClick={(e) => {
+                  e.stopPropagation();
+                  openEditDetailRow(row);
+                }}
+              >
+                {text}
+              </span>
+            ),
+          }
+        : col,
+    );
+  }, [openEditDetailRow, selectedL1Key]);
 
   const openEditSelectedDetailRow = useCallback(() => {
-    const row = allDetailRows.find((r) => r.rowKey === detailSelectedKey);
+    const row = filteredDetailRows.find((r) => r.rowKey === detailSelectedKey);
     if (!row) {
       message.warning("请先选择一行");
       return;
     }
     openEditDetailRow(row);
-  }, [allDetailRows, detailSelectedKey, openEditDetailRow]);
+  }, [filteredDetailRows, detailSelectedKey, openEditDetailRow]);
 
   useEffect(() => {
     masterApi.listSkus().then((res) => setSkus(res.data)).catch(() => setSkus([]));
   }, []);
+
+  useEffect(() => {
+    setDetailSelectedKey(null);
+  }, [selectedL1Key]);
 
   function downloadTemplate() {
     const codeMap = initStatusCategoryCodes(loadCustomL1(), loadCustomL2(), loadCustomL3());
@@ -245,32 +271,53 @@ export default function StatusCategoryPage() {
   }
 
   function exportDetailCsv() {
-    if (!allDetailRows.length) {
+    if (!filteredDetailRows.length) {
       message.warning("无数据可导出");
       return;
     }
-    const header = STATUS_DETAIL_COLUMNS.map((c) => c.title as string);
-    const lines = allDetailRows.map((r) =>
-      [
-        r.categoryCode,
-        r.nameCn,
-        r.nameEn,
-        r.maintType,
-        r.remark,
-        r.createdBy,
-        r.createdById,
-        r.createdAt,
-        r.updatedBy,
-        r.updatedById,
-        r.updatedAt,
-      ].map((c) => `"${String(c).replace(/"/g, '""')}"`).join(","),
+    const header =
+      selectedL1Key === TEMPERATURE_L1_KEY
+        ? TEMPERATURE_DETAIL_COLUMNS.map((c) => c.title as string)
+        : STATUS_DETAIL_COLUMNS.map((c) => c.title as string);
+    const lines = filteredDetailRows.map((r) =>
+      selectedL1Key === TEMPERATURE_L1_KEY
+        ? [
+            r.categoryCode,
+            r.storageType,
+            r.tempMin ?? "",
+            r.tempMax ?? "",
+            r.nameCn,
+            r.maintType,
+            r.remark,
+            r.createdBy,
+            r.createdById,
+            r.createdAt,
+            r.updatedBy,
+            r.updatedById,
+            r.updatedAt,
+          ]
+        : [
+            r.categoryCode,
+            r.nameCn,
+            r.nameEn,
+            r.maintType,
+            r.remark,
+            r.createdBy,
+            r.createdById,
+            r.createdAt,
+            r.updatedBy,
+            r.updatedById,
+            r.updatedAt,
+          ],
+    ).map((cells) =>
+      cells.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(","),
     );
     const blob = new Blob(["\uFEFF" + [header.join(","), ...lines].join("\n")], {
       type: "text/csv;charset=utf-8",
     });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
-    a.download = `status_detail_${Date.now()}.csv`;
+    a.download = `status_detail_${selectedL1Label || "all"}_${Date.now()}.csv`;
     a.click();
   }
 
@@ -278,7 +325,7 @@ export default function StatusCategoryPage() {
     <div className="sku-page">
       <div className="sku-query-toolbar">
         <div className="sku-query-toolbar-left">
-          <span className="sku-query-toolbar-title">货物状态分类</span>
+          <span className="sku-query-toolbar-title">状态规格分类</span>
         </div>
         <Space wrap size={8}>
           <TemplateButton title="模板" onClick={downloadTemplate} />
@@ -297,13 +344,18 @@ export default function StatusCategoryPage() {
           minRightPx={400}
           left={
             <div className="panel-fill-pane">
-              <StatusCategoryPanel ref={statusPanelRef} skus={skus} onCatalogChange={bumpCatalog} />
+              <StatusCategoryPanel
+                ref={statusPanelRef}
+                skus={skus}
+                onCatalogChange={bumpCatalog}
+                onSelectL1={setSelectedL1Key}
+              />
             </div>
           }
           right={
             <Card
               className="panel-fill-card category-dual-pane-card"
-              title="状态明细"
+              title={selectedL1Key ? `${selectedL1Label}明细` : "状态明细"}
               size="small"
               extra={
                 <Space size={8}>
@@ -329,26 +381,30 @@ export default function StatusCategoryPage() {
                 },
               }}
             >
-              <FlexTableHost>
-                {(scrollY) => (
-                  <Table<StatusDetailRow>
-                    rowKey="rowKey"
-                    size="small"
-                    dataSource={allDetailRows}
-                    pagination={{ pageSize: 50, size: "small", showSizeChanger: true }}
-                    scroll={{ x: "max-content", y: scrollY }}
-                    columns={detailColumns}
-                    rowSelection={{
-                      type: "radio",
-                      selectedRowKeys: detailSelectedKey ? [detailSelectedKey] : [],
-                      onChange: (keys) => setDetailSelectedKey((keys[0] as string) ?? null),
-                    }}
-                    onRow={(row) => ({
-                      onClick: () => setDetailSelectedKey(row.rowKey),
-                    })}
-                  />
-                )}
-              </FlexTableHost>
+              {!selectedL1Key ? (
+                <div className="sku-empty-hint">请在左侧选择分类，查看对应明细。</div>
+              ) : (
+                <FlexTableHost>
+                  {(scrollY) => (
+                    <Table<StatusDetailRow>
+                      rowKey="rowKey"
+                      size="small"
+                      dataSource={filteredDetailRows}
+                      pagination={{ pageSize: 50, size: "small", showSizeChanger: true }}
+                      scroll={{ x: "max-content", y: scrollY }}
+                      columns={detailColumns}
+                      rowSelection={{
+                        type: "radio",
+                        selectedRowKeys: detailSelectedKey ? [detailSelectedKey] : [],
+                        onChange: (keys) => setDetailSelectedKey((keys[0] as string) ?? null),
+                      }}
+                      onRow={(row) => ({
+                        onClick: () => setDetailSelectedKey(row.rowKey),
+                      })}
+                    />
+                  )}
+                </FlexTableHost>
+              )}
             </Card>
           }
         />

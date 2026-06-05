@@ -114,7 +114,7 @@ const goodsStatuses = [
   { code: 'QUALIFIED', name: '合格品', allocatable: true },
 ];
 
-const roles = [
+const legacyRoles = [
   { code: 'ADMIN', name: '系统管理员' },
   { code: 'CLERK', name: '文员' },
   { code: 'RECEIVER', name: '收货员' },
@@ -133,9 +133,13 @@ async function main() {
   for (const item of goodsStatuses) {
     await prisma.dictGoodsStatus.upsert({ where: { code: item.code }, update: { name: item.name, allocatable: item.allocatable }, create: item });
   }
-  for (const item of roles) {
+  for (const item of legacyRoles) {
     await prisma.role.upsert({ where: { code: item.code }, update: { name: item.name }, create: item });
   }
+
+  const { seedAuth } = await import('./seed-auth');
+  await seedAuth(prisma);
+
   console.log(`Seed: ${cargoTypes.length} cargo, ${packagingTypes.length} packaging, ${goodsStatuses.length} goods status`);
 }
 

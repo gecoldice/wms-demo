@@ -3,6 +3,23 @@ html, body, #root {
   margin: 0;
 }
 
+:root {
+  --wms-primary: #8b7ec8;
+  --wms-layout-bg: #e8e2f0;
+  --wms-container-bg: #fdfbff;
+  --wms-elevated-bg: #fffcfe;
+  --wms-border: #d8cfe6;
+  --wms-text: #3d3654;
+  --wms-text-secondary: #6b6280;
+  --wms-selected-row: #ede6f8;
+  --wms-tree-active-bg: #ede6f8;
+  --wms-tree-active-color: #6b5fa8;
+  --wms-tree-text: #4a4568;
+  --wms-panel-bg: #fdfbff;
+  --wms-panel-border: #e8e0f0;
+  --wms-card-header-bg: #f5f0fa;
+}
+
 /* ========== 应用主框架：flex 链占满视口，无外边距留白 ========== */
 .app-content,
 .app-content.ant-layout-content {
@@ -33,8 +50,20 @@ html, body, #root {
   flex-shrink: 0;
   height: 100vh;
 }
-.resizable-sider-wrap .ant-layout-sider {
+.resizable-sider-wrap .ant-layout-sider,
+.resizable-sider-wrap .app-sider {
   height: 100vh !important;
+  overflow: hidden;
+}
+.resizable-sider-wrap .ant-layout-sider-children {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+}
+.sider-menu-scroll {
+  flex: 1;
+  min-height: 0;
   overflow: auto;
 }
 .sider-resize-handle {
@@ -69,15 +98,14 @@ html, body, #root {
   white-space: nowrap;
 }
 .sider-collapse-trigger {
-  position: absolute;
-  bottom: 12px;
-  left: 0;
-  right: 0;
-  text-align: center;
+  flex-shrink: 0;
+  align-self: flex-end;
+  margin-top: auto;
+  padding: 12px;
   color: rgba(255, 255, 255, 0.65);
   cursor: pointer;
   font-size: 16px;
-  padding: 8px 0;
+  line-height: 1;
 }
 .sider-collapse-trigger:hover {
   color: #fff;
@@ -309,7 +337,7 @@ html, body, #root {
 .sku-query-title {
   font-size: 14px;
   font-weight: 600;
-  color: #4a4568;
+  color: var(--wms-tree-text, #4a4568);
 }
 .collapsible-title-bar {
   display: flex;
@@ -327,7 +355,7 @@ html, body, #root {
 .collapsible-title {
   font-size: 14px;
   font-weight: 600;
-  color: #4a4568;
+  color: var(--wms-tree-text, #4a4568);
   flex: 1;
   min-width: 0;
 }
@@ -388,17 +416,17 @@ html, body, #root {
   gap: 4px;
   padding: 8px 4px 8px 8px;
   font-size: 14px;
-  color: #4a4568;
+  color: var(--wms-tree-text, #4a4568);
   cursor: pointer;
   border-radius: 6px;
   line-height: 1.45;
 }
 .unit-tree-category:hover {
-  background: #f5f0fa;
+  background: var(--wms-card-header-bg, #f5f0fa);
 }
 .unit-tree-category.active {
-  background: #ede6f8;
-  color: #6b5fa8;
+  background: var(--wms-tree-active-bg, #ede6f8);
+  color: var(--wms-tree-active-color, #6b5fa8);
   font-weight: 600;
 }
 .unit-tree-category-radio {
@@ -409,8 +437,8 @@ html, body, #root {
   border-color: #c4b8d8;
 }
 .unit-tree-category.active .unit-tree-category-radio .ant-radio-inner {
-  border-color: #8b7ec8;
-  background-color: #8b7ec8;
+  border-color: var(--wms-primary, #8b7ec8);
+  background-color: var(--wms-primary, #8b7ec8);
 }
 .unit-tree-category-label {
   flex: 1;
@@ -421,10 +449,10 @@ html, body, #root {
 }
 .unit-tree-toggle {
   flex-shrink: 0;
-  color: #8b7ec8 !important;
+  color: var(--wms-primary, #8b7ec8) !important;
 }
 .unit-tree-toggle:hover {
-  color: #6b5fa8 !important;
+  color: var(--wms-tree-active-color, #6b5fa8) !important;
 }
 .unit-tree-subs {
   padding: 0 4px 4px 0;
@@ -436,7 +464,7 @@ html, body, #root {
   gap: 4px;
   padding: 7px 8px 7px 24px;
   font-size: 14px;
-  color: #4a4568;
+  color: var(--wms-tree-text, #4a4568);
   cursor: pointer;
   border-radius: 6px;
   line-height: 1.45;
@@ -449,11 +477,11 @@ html, body, #root {
   flex-shrink: 0;
 }
 .unit-tree-sub:hover {
-  background: #f5f0fa;
+  background: var(--wms-card-header-bg, #f5f0fa);
 }
 .unit-tree-sub.active {
-  background: #ede6f8;
-  color: #6b5fa8;
+  background: var(--wms-tree-active-bg, #ede6f8);
+  color: var(--wms-tree-active-color, #6b5fa8);
   font-weight: 600;
 }
 .unit-dir-modal-hint {
@@ -549,7 +577,7 @@ html, body, #root {
 .sku-detail-title {
   font-size: 14px;
   font-weight: 600;
-  color: #4a4568;
+  color: var(--wms-tree-text, #4a4568);
   flex-shrink: 0;
 }
 .sku-detail-scroll {
@@ -557,6 +585,81 @@ html, body, #root {
   min-height: 0;
   overflow-y: auto;
 }
+
+/* SKU 表单：必填红框、布局优化 */
+.sku-detail-form .ant-form-item {
+  margin-bottom: 10px;
+}
+.sku-detail-form .ant-form-item-label > label {
+  font-size: 13px;
+  color: #5c5670;
+}
+.sku-detail-form .ant-input,
+.sku-detail-form .ant-input-number,
+.sku-detail-form .ant-input-number-group-wrapper,
+.sku-detail-form .ant-select {
+  width: 100%;
+}
+.sku-detail-form .sku-field-required .ant-input,
+.sku-detail-form .sku-field-required .ant-input-affix-wrapper,
+.sku-detail-form .sku-field-required .ant-input-number,
+.sku-detail-form .sku-field-required .ant-input-number-group-wrapper,
+.sku-detail-form .sku-field-required .ant-select .ant-select-selector {
+  border-color: #ff9c9c;
+}
+.sku-detail-form .sku-field-required .ant-input:hover,
+.sku-detail-form .sku-field-required .ant-input-number:hover,
+.sku-detail-form .sku-field-required .ant-select:hover .ant-select-selector {
+  border-color: #ff7875;
+}
+.sku-detail-form .sku-field-required .ant-input:focus,
+.sku-detail-form .sku-field-required .ant-input-affix-wrapper-focused,
+.sku-detail-form .sku-field-required .ant-input-number-focused,
+.sku-detail-form .sku-field-required .ant-select-focused .ant-select-selector {
+  border-color: #ff4d4f;
+  box-shadow: 0 0 0 2px rgba(255, 77, 79, 0.12);
+}
+
+.sku-inventory-control .sku-inventory-switches {
+  margin-bottom: 4px;
+}
+.sku-inventory-control .sku-switch-item {
+  margin-bottom: 8px;
+}
+.sku-inventory-control .sku-switch-item .ant-form-item-label {
+  padding-bottom: 2px;
+}
+.sku-inventory-control .sku-inventory-expand {
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  background: #faf8fc;
+  border: 1px dashed #e8dff5;
+  border-radius: 8px;
+}
+
+.sku-pack-conversion-row {
+  margin-bottom: 10px;
+  padding: 8px 10px;
+  background: #faf8fc;
+  border-radius: 8px;
+}
+.sku-pack-conversion-title {
+  margin-bottom: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  color: #5c5670;
+}
+.sku-pack-num {
+  width: 80px !important;
+}
+.sku-pack-unit-select {
+  width: 140px !important;
+}
+.sku-pack-eq {
+  color: #8b7ec8;
+  font-weight: 600;
+}
+
 .sku-empty-hint {
   color: #9b92ae;
   text-align: center;
@@ -570,7 +673,7 @@ html, body, #root {
 .sku-fullscreen-modal .ant-modal-body {
   flex: 1;
   overflow-y: auto;
-  background: #f5f0fa;
+  background: var(--wms-card-header-bg, #f5f0fa);
   padding: 24px;
 }
 .sku-fullscreen-section {
@@ -589,5 +692,32 @@ html, body, #root {
   padding-left: 10px;
 }
 .ant-table-row-selected > td {
-  background: #ede6f8 !important;
+  background: var(--wms-selected-row, #ede6f8) !important;
+}
+
+.warehouse-config-icon {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 14px;
+  line-height: 1;
+}
+
+.ui-theme-card {
+  border: 1px solid var(--wms-border, #d8cfe6);
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+.ui-theme-card-active {
+  border-color: var(--wms-primary, #8b7ec8);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--wms-primary, #8b7ec8) 20%, transparent);
+}
+.ui-theme-swatches {
+  display: flex;
+  gap: 6px;
+}
+.ui-theme-swatch {
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  border: 1px solid rgba(0, 0, 0, 0.06);
 }

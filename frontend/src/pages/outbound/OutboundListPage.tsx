@@ -6,6 +6,7 @@ import {
   Form,
   Input,
   InputNumber,
+  Drawer,
   Modal,
   Row,
   Select,
@@ -35,6 +36,7 @@ import {
   type Warehouse,
 } from '../master/api';
 import { outboundApi, type OutboundOrder, type WmsException } from './api';
+import { MaterialLinesTab } from '../procurement';
 
 const STATUS_COLOR: Record<string, string> = {
   DRAFT: 'default',
@@ -84,6 +86,7 @@ export default function OutboundListPage() {
   const [ownerId, setOwnerId] = useState<string>();
   const [loading, setLoading] = useState(false);
   const [orderModal, setOrderModal] = useState(false);
+  const [materialOrder, setMaterialOrder] = useState<OutboundOrder | null>(null);
   const [orderForm] = Form.useForm();
 
   const load = useCallback(async (oid?: string) => {
@@ -228,9 +231,10 @@ export default function OutboundListPage() {
     },
     {
       title: '操作',
-      width: 260,
+      width: 320,
       render: (_: unknown, r: OutboundOrder) => (
         <Space size={4} wrap>
+          <Button size="small" onClick={() => setMaterialOrder(r)}>材料需求</Button>
           {r.status === 'DRAFT' && (
             <>
               <SubmitButton title="发布" onClick={() => orderAction(r.id, 'publish')} />
@@ -507,6 +511,18 @@ export default function OutboundListPage() {
           </Form.List>
         </Form>
       </Modal>
+
+      <Drawer
+        title={materialOrder ? `材料需求 — ${materialOrder.orderNo}` : '材料需求'}
+        open={!!materialOrder}
+        onClose={() => setMaterialOrder(null)}
+        width={720}
+        destroyOnClose
+      >
+        {materialOrder && (
+          <MaterialLinesTab refType="OUTBOUND_ORDER" refId={materialOrder.id} />
+        )}
+      </Drawer>
     </Card>
   );
 }

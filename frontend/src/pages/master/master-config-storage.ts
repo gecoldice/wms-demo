@@ -6,6 +6,7 @@ const MASTER_CONFIG_PREFIXES = [
   'status-category-',
   'unit-config-',
   'warehouse-',
+  'barcode-rule-',
 ];
 
 const syncQueue = new Map<string, string>();

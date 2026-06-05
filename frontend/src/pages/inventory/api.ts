@@ -31,6 +31,9 @@ export interface InventoryRow {
   skuId: string;
   materialNo: string;
   qty: string;
+  totalQty?: string;
+  lockedQty?: string;
+  usableQty?: string;
   version: number;
   goodsStatusCode: string;
   goodsStatusName: string;
@@ -116,6 +119,18 @@ export type InventoryQueryParams = {
   ownerCargoType?: string;
 };
 
+export interface WmsExceptionRow {
+  id: string;
+  ownerId: string;
+  exceptionType: string;
+  exceptionQty?: string;
+  description?: string;
+  handleStatus: string;
+  refNo?: string;
+  ownerMaterialNo?: string;
+  occurredAt: string;
+}
+
 export const inventoryApi = {
   query: (params: InventoryQueryParams) =>
     request<{ data: InventoryRow[]; total: number; page: number; pageSize: number }>(
@@ -142,6 +157,37 @@ export const inventoryApi = {
     idempotencyKey?: string;
   }) =>
     request<{ transactionId: string }>('/inventory/adjust', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  exceptions: (params: {
+    ownerId?: string;
+    handleStatus?: string;
+    exceptionType?: string;
+  }) =>
+    request<{ data: WmsExceptionRow[] }>(
+      `/inventory/exceptions${toQuery(params)}`,
+    ),
+
+  freeze: (body: {
+    ownerId: string;
+    inventoryId: string;
+    remark?: string;
+    idempotencyKey?: string;
+  }) =>
+    request<{ transactionId: string }>('/inventory/freeze', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  unfreeze: (body: {
+    ownerId: string;
+    inventoryId: string;
+    remark?: string;
+    idempotencyKey?: string;
+  }) =>
+    request<{ transactionId: string }>('/inventory/unfreeze', {
       method: 'POST',
       body: JSON.stringify(body),
     }),

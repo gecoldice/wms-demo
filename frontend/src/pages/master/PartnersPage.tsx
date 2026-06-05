@@ -9,26 +9,22 @@ import {
   message,
 } from "antd";
 import { AddButton } from "../../components/ActionIconButtons";
-import { masterApi, type Customer, type Owner, type Supplier } from "./api";
+import { masterApi, type Owner, type Supplier } from "./api";
 
 export default function PartnersPage() {
   const [owners, setOwners] = useState<Owner[]>([]);
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
-  const [customers, setCustomers] = useState<Customer[]>([]);
   const [ownerForm] = Form.useForm();
   const [supplierForm] = Form.useForm();
-  const [customerForm] = Form.useForm();
 
   const load = useCallback(async () => {
     try {
-      const [o, s, c] = await Promise.all([
+      const [o, s] = await Promise.all([
         masterApi.listOwners(),
         masterApi.listSuppliers(),
-        masterApi.listCustomers(),
       ]);
       setOwners(o.data);
       setSuppliers(s.data);
-      setCustomers(c.data);
     } catch (e) {
       message.error(String(e));
     }
@@ -51,14 +47,6 @@ export default function PartnersPage() {
     await masterApi.createSupplier(v);
     message.success("供应商已创建");
     supplierForm.resetFields();
-    load();
-  }
-
-  async function createCustomer() {
-    const v = await customerForm.validateFields();
-    await masterApi.createCustomer(v);
-    message.success("客户已创建");
-    customerForm.resetFields();
     load();
   }
 
@@ -127,38 +115,6 @@ export default function PartnersPage() {
               <Table
                 rowKey="id"
                 dataSource={suppliers}
-                pagination={false}
-                columns={[
-                  { title: "货主", render: (_, r) => owners.find((o) => o.id === r.ownerId)?.code ?? r.ownerId },
-                  { title: "编码", dataIndex: "code" },
-                  { title: "名称", dataIndex: "name" },
-                ]}
-              />
-            </Card>
-          ),
-        },
-        {
-          key: "customers",
-          label: "客户",
-          children: (
-            <Card className="panel-fill-card" title="客户">
-              <Form form={customerForm} layout="inline" style={{ marginBottom: 16 }}>
-                <Form.Item name="ownerId" rules={[{ required: true }]}>
-                  <Select placeholder="货主" style={{ width: 180 }} options={ownerOptions} />
-                </Form.Item>
-                <Form.Item name="code" rules={[{ required: true }]}>
-                  <Input placeholder="编码" />
-                </Form.Item>
-                <Form.Item name="name" rules={[{ required: true }]}>
-                  <Input placeholder="名称" />
-                </Form.Item>
-                <Form.Item>
-                  <AddButton title="添加" onClick={createCustomer} />
-                </Form.Item>
-              </Form>
-              <Table
-                rowKey="id"
-                dataSource={customers}
                 pagination={false}
                 columns={[
                   { title: "货主", render: (_, r) => owners.find((o) => o.id === r.ownerId)?.code ?? r.ownerId },

@@ -1,86 +1,153 @@
-import { Button, Col, Form, Input, InputNumber, Row, Select, Switch, Table } from "antd";
+import { Col, Form, Input, InputNumber, Row, Select, Switch } from "antd";
 import type { FormInstance } from "antd";
-import { DeleteOutlined, PlusOutlined } from "@ant-design/icons";
 import type { SkuMasterOptions } from "./sku-master-config";
 import { numOpts, opts } from "./sku-master-config";
+import { deriveStorageType } from "./sku-ghs-options";
+import {
+  CategoryTripleField,
+  PackagingConversionRow,
+  ValueWithFixedUnitField,
+  ValueWithUnitField,
+} from "./SkuFormFields";
+import { isBarrelPackaging } from "./sku-form-utils";
+import type { ProductCategoryOptions } from "./product-category-options";
+import type { SkuUnitConfigOptions } from "./useUnitConfigOptions";
+import { flattenUnitOptions, unitDisplaySymbol } from "./useUnitConfigOptions";
 
-interface Props {
-  form: FormInstance;
+export const STORAGE_TYPE_OPTIONS = ["常温", "恒温", "冷藏", "冷冻", "温控"];
+
+interface SectionProps {
   options: SkuMasterOptions;
+  form?: FormInstance;
+  categoryOptions?: ProductCategoryOptions;
+  unitConfig?: SkuUnitConfigOptions;
 }
 
-function ListTable({
-  name,
-  columns,
-}: {
-  name: string | (string | number)[];
-  columns: { title: string; dataIndex: string; width?: number; render?: () => React.ReactNode }[];
-}) {
+export function InventoryControlSection({ form, unitConfig }: SectionProps) {
+  const expiryManaged = Form.useWatch("expiryManaged", form);
+  const temperatureManaged = Form.useWatch("temperatureManaged", form);
+  const stockManaged = Form.useWatch(["extendedAttributes", "stockManaged"], form);
+
+  const timeUnits = unitConfig?.timeUnits ?? [];
+  const tempUnits = unitConfig?.tempUnits ?? [];
+  const stockUnits = unitConfig?.stockUnits ?? [];
+
+  function onTemperatureChange() {
+    if (!form) return;
+    const managed = form.getFieldValue("temperatureManaged");
+    if (!managed) {
+      form.setFieldsValue({ storageType: "常温", tempMin: undefined, tempMax: undefined });
+      return;
+    }
+    const st = deriveStorageType(
+      true,
+      form.getFieldValue("tempMin"),
+      form.getFieldValue("tempMax"),
+    );
+    form.setFieldValue("storageType", st);
+    form.setFieldValue("temperatureControlType", st);
+  }
+
   return (
-    <Form.List name={name}>
-      {(fields, { add, remove }) => (
-        <>
-          <Table
-            size="small"
-            pagination={false}
-            scroll={{ x: true }}
-            dataSource={fields.map((f) => ({ ...f, key: f.key }))}
-            columns={[
-              ...columns.map((col) => ({
-                title: col.title,
-                width: col.width,
-                render: (_: unknown, record: { name: number }) => (
-                  <Form.Item name={[record.name, col.dataIndex]} noStyle>
-                    {col.render ? col.render() : <Input size="small" />}
-                  </Form.Item>
-                ),
-              })),
-              {
-                title: "操作",
-                width: 56,
-                render: (_: unknown, record: { name: number }) => (
-                  <Button type="link" danger size="small" icon={<DeleteOutlined />} onClick={() => remove(record.name)} />
-                ),
-              },
-            ]}
-          />
-          <Button type="dashed" onClick={() => add()} block icon={<PlusOutlined />} title="新增一行" aria-label="新增一行" style={{ marginTop: 8 }} />
-        </>
+    <div className="sku-inventory-control">
+      <Row gutter={[12, 8]} className="sku-inventory-switches">
+        <Col xs={12} sm={8} md={6} lg={4}>
+          <Form.Item name="expiryManaged" label="是否有效期管理" valuePropName="checked" initialValue={false} className="sku-switch-item">
+            <Switch checkedChildren="Y" unCheckedChildren="N" />
+          </Form.Item>
+        </Col>
+        <Col xs={12} sm={8} md={6} lg={4}>
+          <Form.Item name="temperatureManaged" label="是否温度管理" valuePropName="checked" initialValue={false} className="sku-switch-item">
+            <Switch checkedChildren="Y" unCheckedChildren="N" onChange={onTemperatureChange} />
+          </Form.Item>
+        </Col>
+        <Col xs={12} sm={8} md={6} lg={4}>
+          <Form.Item name={["extendedAttributes", "stockManaged"]} label="是否库存管理" valuePropName="checked" initialValue={false} className="sku-switch-item">
+            <Switch checkedChildren="Y" unCheckedChildren="N" />
+          </Form.Item>
+        </Col>
+        <Col xs={12} sm={8} md={6} lg={4}>
+          <Form.Item name="isValuable" label="是否贵重品" valuePropName="checked" initialValue={false} className="sku-switch-item">
+            <Switch checkedChildren="Y" unCheckedChildren="N" />
+          </Form.Item>
+        </Col>
+        <Col xs={12} sm={8} md={6} lg={4}>
+          <Form.Item name="isFragile" label="是否易碎品" valuePropName="checked" initialValue={false} className="sku-switch-item">
+            <Switch checkedChildren="Y" unCheckedChildren="N" />
+          </Form.Item>
+        </Col>
+      </Row>
+
+      {expiryManaged && (
+        <Row gutter={12} className="sku-inventory-expand">
+          <ValueWithUnitField colSpan={8} label="有效期天数" valueName="shelfLifeDays" unitName="expiryUnit" unitOptions={timeUnits} />
+          <ValueWithUnitField colSpan={8} label="有效期预警天数" valueName="warningDays" unitName={["extendedAttributes", "warningDaysUnit"]} unitOptions={timeUnits} />
+        </Row>
       )}
-    </Form.List>
+
+      {temperatureManaged && (
+        <Row gutter={12} className="sku-inventory-expand">
+          <ValueWithUnitField colSpan={6} label="温度下限" valueName="tempMin" unitName="tempUnit" unitOptions={tempUnits} />
+          <ValueWithUnitField colSpan={6} label="温度上限" valueName="tempMax" unitName="tempUnit" unitOptions={tempUnits} />
+          <Col span={6}>
+            <Form.Item name="storageType" label="温藏类型" className="sku-switch-item">
+              <Select allowClear showSearch options={STORAGE_TYPE_OPTIONS.map((v) => ({ value: v, label: v }))} onChange={onTemperatureChange} />
+            </Form.Item>
+          </Col>
+        </Row>
+      )}
+
+      {stockManaged && (
+        <Row gutter={12} className="sku-inventory-expand">
+          <ValueWithUnitField colSpan={8} label="安全库存(Min)" valueName="safetyStock" unitName="safetyStockUnit" unitOptions={stockUnits} />
+          <ValueWithUnitField colSpan={8} label="最大库存" valueName="maxStock" unitName="maxStockUnit" unitOptions={stockUnits} />
+        </Row>
+      )}
+    </div>
   );
 }
 
-export function InventoryControlSection({ options }: { options: SkuMasterOptions }) {
+export function OpsControlSection({ options, form }: SectionProps) {
+  const stackingManaged = Form.useWatch(["extendedAttributes", "stackingManaged"], form);
+
   return (
     <Row gutter={16}>
       <Col span={8}>
-        <Form.Item name="serialManaged" label="是否序列号管理" valuePropName="checked">
+        <Form.Item name="serialManaged" label="是否序列号管理" valuePropName="checked" initialValue={false}>
           <Switch checkedChildren="Y" unCheckedChildren="N" />
         </Form.Item>
       </Col>
       <Col span={8}>
-        <Form.Item name="warningDays" label="效期预警天数" tooltip="距到期日前多少天触发预警">
-          <InputNumber style={{ width: "100%" }} min={0} />
+        <Form.Item name="batchManaged" label="是否批次管理" valuePropName="checked" initialValue={false}>
+          <Switch checkedChildren="Y" unCheckedChildren="N" />
         </Form.Item>
       </Col>
       <Col span={8}>
-        <Form.Item name="safetyStock" label="安全库存">
-          <InputNumber style={{ width: "100%" }} min={0} />
+        <Form.Item name="fifoManaged" label="是否先进先出" valuePropName="checked" initialValue={false}>
+          <Switch checkedChildren="Y" unCheckedChildren="N" />
         </Form.Item>
       </Col>
-      <Col span={8}>
-        <Form.Item name="safetyStockUnit" label="安全库存单位">
-          <Select allowClear options={opts(options.stockUnits)} />
-        </Form.Item>
-      </Col>
-    </Row>
-  );
-}
 
-export function WarehouseOpsSection({ options }: { options: SkuMasterOptions }) {
-  return (
-    <Row gutter={16}>
+      <Col span={8}>
+        <Form.Item name={["extendedAttributes", "stackingManaged"]} label="是否堆叠" valuePropName="checked" initialValue={false}>
+          <Switch checkedChildren="Y" unCheckedChildren="N" />
+        </Form.Item>
+      </Col>
+      {stackingManaged && (
+        <>
+          <Col span={8}>
+            <Form.Item name={["extendedAttributes", "stackingLayers"]} label="堆叠层数">
+              <InputNumber style={{ width: "100%" }} min={1} addonAfter="层" />
+            </Form.Item>
+          </Col>
+          <Col span={8}>
+            <Form.Item name={["extendedAttributes", "stackingRemark"]} label="堆叠备注">
+              <Input placeholder="备注" />
+            </Form.Item>
+          </Col>
+        </>
+      )}
+
       <Col span={8}>
         <Form.Item name="pickPriority" label="拣货优先级" tooltip="数值越小优先级越高">
           <Select allowClear options={numOpts(options.priorityLevels)} />
@@ -96,88 +163,72 @@ export function WarehouseOpsSection({ options }: { options: SkuMasterOptions }) 
           <Input.TextArea rows={2} placeholder="多个库区/库位编码，逗号分隔" />
         </Form.Item>
       </Col>
-      <Col span={8}>
-        <Form.Item name="humidityMin" label="湿度下限(%)">
-          <InputNumber style={{ width: "100%" }} min={0} max={100} />
-        </Form.Item>
-      </Col>
-      <Col span={8}>
-        <Form.Item name="humidityMax" label="湿度上限(%)">
-          <InputNumber style={{ width: "100%" }} min={0} max={100} />
-        </Form.Item>
-      </Col>
-      <Col span={8}>
-        <Form.Item name="isFragile" label="是否易碎品" valuePropName="checked">
-          <Switch checkedChildren="Y" unCheckedChildren="N" />
-        </Form.Item>
-      </Col>
-      <Col span={8}>
-        <Form.Item name="isValuable" label="是否贵重品" valuePropName="checked">
-          <Switch checkedChildren="Y" unCheckedChildren="N" />
-        </Form.Item>
-      </Col>
-      <Col span={8}>
-        <Form.Item name="isColdChain" label="是否冷链品" valuePropName="checked">
-          <Switch checkedChildren="Y" unCheckedChildren="N" />
-        </Form.Item>
-      </Col>
-      <Col span={24}>
-        <Form.Item name="stackingRequirement" label="堆叠要求">
-          <Select allowClear mode="tags" options={opts(options.stackingStandards)} placeholder="可选择或输入" />
-        </Form.Item>
-      </Col>
     </Row>
   );
 }
 
-export function PackagingLogisticsSection({ options }: { options: SkuMasterOptions }) {
+export function PackagingSpecsFormSection({ form, unitConfig }: SectionProps) {
+  const lengthUnit = Form.useWatch("lengthUnit", form);
+  const widthUnit = Form.useWatch("widthUnit", form);
+  const heightUnit = Form.useWatch("heightUnit", form);
+  const weightUnit = Form.useWatch("weightUnit", form);
+  const packagingTypeCode = Form.useWatch("packagingTypeCode", form);
+  const showDiameter = isBarrelPackaging(
+    typeof packagingTypeCode === "string" ? packagingTypeCode : undefined,
+    unitConfig ? flattenUnitOptions(unitConfig) : undefined,
+  );
+  const units = unitConfig?.packagingUnits ?? [];
+  const allUnits = unitConfig ? flattenUnitOptions(unitConfig) : [];
+  const lengthSymbol = unitDisplaySymbol(allUnits, lengthUnit as string);
+  const widthSymbol = unitDisplaySymbol(allUnits, widthUnit as string);
+  const heightSymbol = unitDisplaySymbol(allUnits, heightUnit as string);
+  const weightSymbol = unitDisplaySymbol(allUnits, weightUnit as string);
+
   return (
-    <Row gutter={16}>
-      <Col span={8}>
-        <Form.Item name="length" label="长">
-          <InputNumber style={{ width: "100%" }} min={0} />
-        </Form.Item>
-      </Col>
-      <Col span={8}>
-        <Form.Item name="width" label="宽">
-          <InputNumber style={{ width: "100%" }} min={0} />
-        </Form.Item>
-      </Col>
-      <Col span={8}>
-        <Form.Item name="height" label="高">
-          <InputNumber style={{ width: "100%" }} min={0} />
-        </Form.Item>
-      </Col>
-      <Col span={8}>
-        <Form.Item name="netWeight" label="净重">
-          <InputNumber style={{ width: "100%" }} min={0} />
-        </Form.Item>
-      </Col>
-      <Col span={8}>
-        <Form.Item name="grossWeight" label="毛重">
-          <InputNumber style={{ width: "100%" }} min={0} />
-        </Form.Item>
-      </Col>
-      <Col span={8}>
-        <Form.Item name="packagingSpec" label="包装规格">
-          <Input placeholder="如 1内盒=6个" />
-        </Form.Item>
-      </Col>
-      <Col span={8}>
-        <Form.Item name="cartonSpec" label="箱规">
-          <Input placeholder="如 1外箱=24个" />
-        </Form.Item>
-      </Col>
-      <Col span={8}>
-        <Form.Item name="palletStandard" label="托盘码放标准">
-          <Select allowClear mode="tags" options={opts(options.stackingStandards)} placeholder="如 1托盘=80箱" />
-        </Form.Item>
+    <Row gutter={12}>
+      <ValueWithFixedUnitField valueName="length" label="长" unit={lengthSymbol} />
+      <ValueWithFixedUnitField valueName="width" label="宽" unit={widthSymbol} />
+      <ValueWithFixedUnitField valueName="height" label="高" unit={heightSymbol} />
+      {showDiameter && (
+        <ValueWithFixedUnitField
+          valueName={["extendedAttributes", "diameter"]}
+          label="直径"
+          unit={lengthSymbol}
+        />
+      )}
+      <ValueWithFixedUnitField valueName="netWeight" label="净重" unit={weightSymbol} />
+      <ValueWithFixedUnitField valueName="grossWeight" label="毛重" unit={weightSymbol} />
+      <Col span={24}>
+        <PackagingConversionRow
+          title="一级包装（基本包装）换算"
+          ratioName={["extendedAttributes", "packagingConversions", "level1", "ratio"]}
+          fromUnitName={["extendedAttributes", "packagingConversions", "level1", "fromUnit"]}
+          toQtyName={["extendedAttributes", "packagingConversions", "level1", "toQty"]}
+          toUnitName={["extendedAttributes", "packagingConversions", "level1", "toUnit"]}
+          unitOptions={units}
+        />
+        <PackagingConversionRow
+          title="二级包装（外箱包装）换算"
+          ratioName={["extendedAttributes", "packagingConversions", "level2", "ratio"]}
+          fromUnitName={["extendedAttributes", "packagingConversions", "level2", "fromUnit"]}
+          toQtyName={["extendedAttributes", "packagingConversions", "level2", "toQty"]}
+          toUnitName={["extendedAttributes", "packagingConversions", "level2", "toUnit"]}
+          unitOptions={units}
+        />
+        <PackagingConversionRow
+          title="三级包装（托盘包装）换算"
+          ratioName={["extendedAttributes", "packagingConversions", "level3", "ratio"]}
+          fromUnitName={["extendedAttributes", "packagingConversions", "level3", "fromUnit"]}
+          toQtyName={["extendedAttributes", "packagingConversions", "level3", "toQty"]}
+          toUnitName={["extendedAttributes", "packagingConversions", "level3", "toUnit"]}
+          unitOptions={units}
+        />
       </Col>
     </Row>
   );
 }
 
-export function FinanceSection({ options }: { options: SkuMasterOptions }) {
+export function BillingSection({ options }: { options: SkuMasterOptions }) {
   return (
     <Row gutter={16}>
       <Col span={8}>
@@ -214,104 +265,8 @@ export function FinanceSection({ options }: { options: SkuMasterOptions }) {
   );
 }
 
-export function MaterialCategorySection({ options }: { options: SkuMasterOptions }) {
-  return (
-    <Row gutter={16}>
-      <Col span={8}>
-        <Form.Item name="categoryLevel1" label="一级分类">
-          <Select allowClear showSearch mode="tags" maxCount={1} options={opts(options.materialCategoryLevel1)} />
-        </Form.Item>
-      </Col>
-      <Col span={8}>
-        <Form.Item name="categoryLevel2" label="二级分类">
-          <Select allowClear showSearch mode="tags" maxCount={1} options={opts(options.materialCategoryLevel2)} />
-        </Form.Item>
-      </Col>
-      <Col span={8}>
-        <Form.Item name="categoryLevel3" label="三级分类">
-          <Select allowClear showSearch mode="tags" maxCount={1} options={opts(options.materialCategoryLevel3)} />
-        </Form.Item>
-      </Col>
-    </Row>
-  );
-}
-
-export function UnitsSection({ options }: { options: SkuMasterOptions }) {
-  return (
-    <ListTable
-      name={["extendedAttributes", "auxiliaryUnits"]}
-      columns={[
-        { title: "单位编码", dataIndex: "unitCode", width: 100 },
-        { title: "单位名称", dataIndex: "unitName", width: 100 },
-        {
-          title: "单位类型",
-          dataIndex: "unitType",
-          width: 120,
-          render: () => <Select size="small" allowClear options={opts(options.unitTypes)} />,
-        },
-        { title: "换算率(对主单位)", dataIndex: "conversionRate", width: 140, render: () => <InputNumber size="small" min={0} style={{ width: "100%" }} /> },
-        { title: "状态", dataIndex: "status", width: 80 },
-      ]}
-    />
-  );
-}
-
-export function PackagingSpecsSection({ options }: { options: SkuMasterOptions }) {
-  return (
-    <ListTable
-      name={["extendedAttributes", "packagingSpecs"]}
-      columns={[
-        { title: "规格编码", dataIndex: "specCode", width: 90 },
-        { title: "规格名称", dataIndex: "specName", width: 100 },
-        {
-          title: "包装类型",
-          dataIndex: "packagingType",
-          width: 90,
-          render: () => <Select size="small" allowClear options={opts(options.packagingTypes)} />,
-        },
-        { title: "层级", dataIndex: "level", width: 70, render: () => <InputNumber size="small" min={1} style={{ width: "100%" }} /> },
-        { title: "包装量", dataIndex: "packQty", width: 80, render: () => <InputNumber size="small" min={0} style={{ width: "100%" }} /> },
-        {
-          title: "包装材料",
-          dataIndex: "material",
-          width: 90,
-          render: () => <Select size="small" allowClear options={opts(options.packagingMaterials)} />,
-        },
-        {
-          title: "码放标准",
-          dataIndex: "stackingStd",
-          width: 100,
-          render: () => <Select size="small" allowClear options={opts(options.stackingStandards)} />,
-        },
-      ]}
-    />
-  );
-}
-
-export function BatchAttributesSection({ options }: { options: SkuMasterOptions }) {
-  return (
-    <ListTable
-      name={["extendedAttributes", "batchAttributes"]}
-      columns={[
-        { title: "属性编码", dataIndex: "attrCode", width: 90 },
-        {
-          title: "属性名称",
-          dataIndex: "attrName",
-          width: 110,
-          render: () => <Select size="small" allowClear showSearch options={opts(options.batchAttributeTypes)} />,
-        },
-        {
-          title: "属性类型",
-          dataIndex: "attrType",
-          width: 100,
-          render: () => <Select size="small" allowClear options={opts(options.batchAttributeTypes)} />,
-        },
-        { title: "管控规则", dataIndex: "controlRule", width: 120 },
-        { title: "必填", dataIndex: "required", width: 70, render: () => <Form.Item valuePropName="checked" noStyle><Switch size="small" /></Form.Item> },
-        { title: "唯一", dataIndex: "unique", width: 70, render: () => <Form.Item valuePropName="checked" noStyle><Switch size="small" /></Form.Item> },
-      ]}
-    />
-  );
+export function CategoryTripleFieldSection({ form, categoryOptions }: { form: FormInstance; categoryOptions: ProductCategoryOptions }) {
+  return <CategoryTripleField form={form} categoryOptions={categoryOptions} />;
 }
 
 export function BarcodeRuleSection({ options }: { options: SkuMasterOptions }) {
@@ -381,6 +336,12 @@ export function QcSchemeSection({ options }: { options: SkuMasterOptions }) {
   );
 }
 
-export default function SkuExtendedSections({ form: _form, options }: Props) {
+/** @deprecated 保留兼容导出 */
+export const WarehouseOpsSection = OpsControlSection;
+export const FinanceSection = BillingSection;
+export const PackagingLogisticsSection = PackagingSpecsFormSection;
+export const PackagingSpecsSection = PackagingSpecsFormSection;
+
+export default function SkuExtendedSections({ form: _form, options }: { form: FormInstance; options: SkuMasterOptions }) {
   return null;
 }

@@ -110,12 +110,51 @@ export const masterApi = {
     request<{ data: Owner }>('/owners', { method: 'POST', body: JSON.stringify(body) }),
   listSuppliers: (ownerId?: string) =>
     request<{ data: Supplier[] }>(`/suppliers${ownerId ? `?ownerId=${ownerId}` : ''}`),
+
+  listSupplierProfiles: (params?: { keyword?: string }) => {
+    const q = new URLSearchParams();
+    if (params?.keyword) q.set('keyword', params.keyword);
+    const qs = q.toString();
+    return request<{ data: import('../procurement/api').SupplierProfile[] }>(
+      `/suppliers${qs ? `?${qs}` : ''}`,
+    );
+  },
+  getSupplierProfile: (id: string) =>
+    request<{ data: import('../procurement/api').SupplierProfile }>(`/suppliers/${id}`),
+  createSupplierProfile: (body: Record<string, unknown>) =>
+    request<{ data: import('../procurement/api').SupplierProfile }>('/suppliers', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  updateSupplierProfile: (id: string, body: Record<string, unknown>) =>
+    request<{ data: import('../procurement/api').SupplierProfile }>(`/suppliers/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(body),
+    }),
+  lookupSupplierCompany: (name: string) =>
+    request<{ data: CompanyLookupResult }>(
+      `/suppliers/company-lookup?name=${encodeURIComponent(name)}`,
+    ),
+
   createSupplier: (body: { ownerId: string; code: string; name: string }) =>
     request<{ data: Supplier }>('/suppliers', { method: 'POST', body: JSON.stringify(body) }),
   listCustomers: (ownerId?: string) =>
     request<{ data: Customer[] }>(`/customers${ownerId ? `?ownerId=${ownerId}` : ''}`),
-  createCustomer: (body: { ownerId: string; code: string; name: string }) =>
-    request<{ data: Customer }>('/customers', { method: 'POST', body: JSON.stringify(body) }),
+
+  listCustomerProfiles: (params?: { keyword?: string }) => {
+    const q = new URLSearchParams();
+    if (params?.keyword) q.set('keyword', params.keyword);
+    const qs = q.toString();
+    return request<{ data: CustomerProfile[] }>(`/customers${qs ? `?${qs}` : ''}`);
+  },
+  getCustomerProfile: (id: string) =>
+    request<{ data: CustomerProfile }>(`/customers/${id}`),
+  createCustomerProfile: (body: Record<string, unknown>) =>
+    request<{ data: CustomerProfile }>('/customers', { method: 'POST', body: JSON.stringify(body) }),
+  updateCustomerProfile: (id: string, body: Record<string, unknown>) =>
+    request<{ data: CustomerProfile }>(`/customers/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
+  lookupCompany: (name: string) =>
+    request<{ data: CompanyLookupResult }>(`/customers/company-lookup?name=${encodeURIComponent(name)}`),
 
   // SKU
   listSkus: (params?: SkuQueryParams) => {
@@ -293,6 +332,7 @@ export interface Compartment {
   code: string;
   name: string;
   storageType?: string | null;
+  temperatureType?: string | null;
   areaSqm?: number | string | null;
   createdAt?: string;
   updatedAt?: string;
@@ -317,6 +357,8 @@ export interface Location {
   aisle?: string;
   bay?: string;
   level?: string;
+  isActive?: boolean;
+  isLocked?: boolean;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -359,6 +401,110 @@ export interface Customer {
   ownerId: string;
   code: string;
   name: string;
+}
+
+export interface CustomerContactInfo {
+  primaryContact?: string;
+  position?: string;
+  phone?: string;
+  email?: string;
+  emergencyContact?: string;
+  notifyPreference?: string;
+}
+
+export interface CustomerInvoiceInfo {
+  invoiceTitle?: string;
+  taxId?: string;
+  regPhone?: string;
+  taxAddress?: string;
+  bankName?: string;
+  bankAccount?: string;
+}
+
+export interface CustomerFinanceInfo {
+  currency?: string;
+  settlementMethod?: string;
+  paymentDays?: string;
+  creditLimit?: string;
+  invoiceType?: string;
+  invoiceInfo?: CustomerInvoiceInfo;
+}
+
+export interface CustomerContractInfo {
+  contractNo?: string;
+  validFrom?: string;
+  validTo?: string;
+  rateTemplate?: string;
+  additionalAgreements?: string;
+  attachmentUrl?: string;
+}
+
+export interface CustomerBusinessRules {
+  allowCrossDock?: boolean;
+  allowReturn?: boolean;
+  returnValidDays?: string;
+  preferredShipChannel?: string;
+  inventoryReserveStrategy?: string;
+  creditControlEnabled?: boolean;
+  allowNegativeStock?: boolean;
+  dailyReportRecipients?: string;
+}
+
+export interface CustomerComplianceInfo {
+  licenseAttachment?: string;
+  legalIdAttachment?: string;
+  industryLicense?: string;
+  licenseValidTo?: string;
+  supplierAuditPassed?: boolean;
+  blacklistFlag?: boolean;
+}
+
+export interface CustomerProfile {
+  id: string;
+  ownerId: string;
+  code: string;
+  name: string;
+  shortName?: string;
+  creditCode?: string;
+  legalPerson?: string;
+  regAddress?: string;
+  businessAddress?: string;
+  customerType?: string;
+  industry?: string;
+  customerStatus?: string;
+  contactInfo?: CustomerContactInfo;
+  financeInfo?: CustomerFinanceInfo;
+  contractInfo?: CustomerContractInfo;
+  businessRules?: CustomerBusinessRules;
+  complianceInfo?: CustomerComplianceInfo;
+  customerSource?: string;
+  customerLevel?: string;
+  estimatedOrders?: string;
+  estimatedFee?: string;
+  remark?: string;
+  regCapital?: string;
+  establishDate?: string;
+  businessScope?: string;
+  regStatus?: string;
+  apiSource?: string;
+  contact?: string;
+  isActive?: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface CompanyLookupResult {
+  fullName: string;
+  creditCode: string;
+  legalPerson: string;
+  regAddress: string;
+  regCapital?: string;
+  establishDate?: string;
+  businessScope?: string;
+  regStatus?: string;
+  industry?: string;
+  source: string;
+  fromCache: boolean;
 }
 
 export interface SkuUnit {
@@ -435,6 +581,19 @@ export interface SkuExtendedAttributes {
   batchAttributes?: SkuBatchAttribute[];
   barcodeRule?: SkuBarcodeRule;
   qcScheme?: SkuQcScheme;
+  stockManaged?: boolean;
+  stackingManaged?: boolean;
+  stackingLayers?: number;
+  stackingRemark?: string;
+  warningDaysUnit?: string;
+  widthUnit?: string;
+  heightUnit?: string;
+  diameter?: number;
+  packagingConversions?: {
+    level1?: { ratio?: number; fromUnit?: string; toQty?: number; toUnit?: string };
+    level2?: { ratio?: number; fromUnit?: string; toQty?: number; toUnit?: string };
+    level3?: { ratio?: number; fromUnit?: string; toQty?: number; toUnit?: string };
+  };
 }
 
 export interface SkuDgAttributes {

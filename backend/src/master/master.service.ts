@@ -22,13 +22,20 @@ import {
   UpdateZoneDto,
 } from './dto/org.dto';
 import {
-  CreateCustomerDto,
   CreateOwnerDto,
   CreateSupplierDto,
-  UpdateCustomerDto,
   UpdateOwnerDto,
   UpdateSupplierDto,
 } from './dto/partner.dto';
+import {
+  CreateCustomerProfileDto,
+  UpdateCustomerProfileDto,
+} from './dto/customer-profile.dto';
+import {
+  CreateSupplierProfileDto,
+  UpdateSupplierProfileDto,
+} from './dto/supplier-profile.dto';
+import { CompanyLookupService } from './company-lookup.service';
 import { CreateSkuDto, SkuDgAttributesDto, SkuQueryDto, UpdateSkuDto } from './dto/sku.dto';
 import {
   CreateUnitDefinitionDto,
@@ -109,7 +116,10 @@ function dgToPrisma(dg?: SkuDgAttributesDto): Prisma.SkuDgAttributesCreateWithou
 
 @Injectable()
 export class MasterService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly companyLookup: CompanyLookupService,
+  ) {}
 
   // ---------- Region ----------
   listRegions() {
@@ -539,11 +549,21 @@ export class MasterService {
   }
 
   // ---------- Supplier ----------
-  listSuppliers(ownerId?: string) {
+  listSuppliers(ownerId?: string, keyword?: string) {
+    const where: Prisma.SupplierWhereInput = {};
+    if (ownerId) where.ownerId = ownerId;
+    const kw = keyword?.trim();
+    if (kw) {
+      where.OR = [
+        { name: { contains: kw, mode: 'insensitive' } },
+        { code: { contains: kw, mode: 'insensitive' } },
+        { creditCode: { contains: kw, mode: 'insensitive' } },
+        { shortName: { contains: kw, mode: 'insensitive' } },
+      ];
+    }
     return this.prisma.supplier.findMany({
-      where: ownerId ? { ownerId } : undefined,
-      include: { owner: true },
-      orderBy: { code: 'asc' },
+      where,
+      orderBy: [{ updatedAt: 'desc' }, { code: 'asc' }],
     });
   }
 
@@ -558,6 +578,19 @@ export class MasterService {
     });
   }
 
+  async createSupplierProfile(dto: CreateSupplierProfileDto) {
+    const ownerId = dto.ownerId ?? (await this.defaultOwnerId());
+    const code = dto.code?.trim() || (await this.generateSupplierCode(ownerId));
+    const existing = await this.prisma.supplier.findUnique({
+      where: { ownerId_code: { ownerId, code } },
+    });
+    if (existing) throw new BadRequestException(`供应商编码 ${code} 已存在`);
+
+    return this.prisma.supplier.create({
+      data: this.buildSupplierCreateData({ ...dto, ownerId, code }),
+    });
+  }
+
   async updateSupplier(id: string, dto: UpdateSupplierDto) {
     await this.findSupplier(id);
     return this.prisma.supplier.update({
@@ -567,9 +600,104 @@ export class MasterService {
     });
   }
 
+  async updateSupplierProfile(id: string, dto: UpdateSupplierProfileDto) {
+    await this.findSupplier(id);
+    return this.prisma.supplier.update({
+      where: { id },
+      data: this.buildSupplierUpdateData(dto),
+    });
+  }
+
   async deleteSupplier(id: string) {
     await this.findSupplier(id);
+    const matCount = await this.prisma.procurementMaterial.count({
+      where: { defaultSupplierId: id },
+    });
+    const receiptCount = await this.prisma.materialReceipt.count({
+      where: { supplierId: id },
+    });
+    if (matCount > 0 || receiptCount > 0) {
+      return this.prisma.supplier.update({
+        where: { id },
+        data: { isActive: false, supplierStatus: 'SUSPENDED' },
+      });
+    }
     return this.prisma.supplier.delete({ where: { id } });
+  }
+
+  private async generateSupplierCode(ownerId: string) {
+    const count = await this.prisma.supplier.count({ where: { ownerId } });
+    return `S${String(count + 1).padStart(4, '0')}`;
+  }
+
+  private buildSupplierCreateData(dto: CreateSupplierProfileDto & { ownerId: string; code: string }) {
+    const contact = dto.contact ?? dto.contactInfo?.primaryContact;
+    return {
+      ownerId: dto.ownerId,
+      code: dto.code,
+      name: dto.name.trim(),
+      shortName: dto.shortName,
+      creditCode: dto.creditCode,
+      legalPerson: dto.legalPerson,
+      regAddress: dto.regAddress,
+      businessAddress: dto.businessAddress,
+      supplierType: dto.supplierType,
+      industry: dto.industry,
+      supplierStatus: dto.supplierStatus ?? 'ACTIVE',
+      contactInfo: (dto.contactInfo ?? Prisma.JsonNull) as Prisma.InputJsonValue,
+      procurementRules: (dto.procurementRules ?? Prisma.JsonNull) as Prisma.InputJsonValue,
+      financeInfo: (dto.financeInfo ?? Prisma.JsonNull) as Prisma.InputJsonValue,
+      complianceInfo: (dto.complianceInfo ?? Prisma.JsonNull) as Prisma.InputJsonValue,
+      remark: dto.remark,
+      regCapital: dto.regCapital,
+      establishDate: dto.establishDate,
+      businessScope: dto.businessScope,
+      regStatus: dto.regStatus,
+      apiSource: dto.apiSource,
+      apiFetchedAt: dto.apiSource ? new Date() : undefined,
+      contact,
+      isActive: dto.isActive ?? true,
+    };
+  }
+
+  private buildSupplierUpdateData(dto: UpdateSupplierProfileDto) {
+    const data: Prisma.SupplierUpdateInput = {};
+    if (dto.name !== undefined) data.name = dto.name.trim();
+    if (dto.shortName !== undefined) data.shortName = dto.shortName;
+    if (dto.creditCode !== undefined) data.creditCode = dto.creditCode;
+    if (dto.legalPerson !== undefined) data.legalPerson = dto.legalPerson;
+    if (dto.regAddress !== undefined) data.regAddress = dto.regAddress;
+    if (dto.businessAddress !== undefined) data.businessAddress = dto.businessAddress;
+    if (dto.supplierType !== undefined) data.supplierType = dto.supplierType;
+    if (dto.industry !== undefined) data.industry = dto.industry;
+    if (dto.supplierStatus !== undefined) data.supplierStatus = dto.supplierStatus;
+    if (dto.contactInfo !== undefined) {
+      data.contactInfo = dto.contactInfo as Prisma.InputJsonValue;
+    }
+    if (dto.procurementRules !== undefined) {
+      data.procurementRules = dto.procurementRules as Prisma.InputJsonValue;
+    }
+    if (dto.financeInfo !== undefined) {
+      data.financeInfo = dto.financeInfo as Prisma.InputJsonValue;
+    }
+    if (dto.complianceInfo !== undefined) {
+      data.complianceInfo = dto.complianceInfo as Prisma.InputJsonValue;
+    }
+    if (dto.remark !== undefined) data.remark = dto.remark;
+    if (dto.regCapital !== undefined) data.regCapital = dto.regCapital;
+    if (dto.establishDate !== undefined) data.establishDate = dto.establishDate;
+    if (dto.businessScope !== undefined) data.businessScope = dto.businessScope;
+    if (dto.regStatus !== undefined) data.regStatus = dto.regStatus;
+    if (dto.apiSource !== undefined) {
+      data.apiSource = dto.apiSource;
+      data.apiFetchedAt = new Date();
+    }
+    if (dto.contact !== undefined) data.contact = dto.contact;
+    else if (dto.contactInfo?.primaryContact !== undefined) {
+      data.contact = dto.contactInfo.primaryContact;
+    }
+    if (dto.isActive !== undefined) data.isActive = dto.isActive;
+    return data;
   }
 
   private async findSupplier(id: string) {
@@ -582,11 +710,27 @@ export class MasterService {
   }
 
   // ---------- Customer ----------
-  listCustomers(ownerId?: string) {
+  lookupCompany(name: string) {
+    const trimmed = name?.trim();
+    if (!trimmed) throw new BadRequestException('name is required');
+    return this.companyLookup.lookup(trimmed);
+  }
+
+  listCustomers(ownerId?: string, keyword?: string) {
+    const where: Prisma.CustomerWhereInput = {};
+    if (ownerId) where.ownerId = ownerId;
+    const kw = keyword?.trim();
+    if (kw) {
+      where.OR = [
+        { name: { contains: kw, mode: 'insensitive' } },
+        { code: { contains: kw, mode: 'insensitive' } },
+        { creditCode: { contains: kw, mode: 'insensitive' } },
+        { shortName: { contains: kw, mode: 'insensitive' } },
+      ];
+    }
     return this.prisma.customer.findMany({
-      where: ownerId ? { ownerId } : undefined,
-      include: { owner: true },
-      orderBy: { code: 'asc' },
+      where,
+      orderBy: [{ updatedAt: 'desc' }, { code: 'asc' }],
     });
   }
 
@@ -594,19 +738,24 @@ export class MasterService {
     return this.findCustomer(id);
   }
 
-  createCustomer(dto: CreateCustomerDto) {
+  async createCustomerProfile(dto: CreateCustomerProfileDto) {
+    const ownerId = dto.ownerId ?? (await this.defaultOwnerId());
+    const code = dto.code?.trim() || (await this.generateCustomerCode(ownerId));
+    const existing = await this.prisma.customer.findUnique({
+      where: { ownerId_code: { ownerId, code } },
+    });
+    if (existing) throw new BadRequestException(`客户编码 ${code} 已存在`);
+
     return this.prisma.customer.create({
-      data: dto,
-      include: { owner: true },
+      data: this.buildCustomerCreateData({ ...dto, ownerId, code }),
     });
   }
 
-  async updateCustomer(id: string, dto: UpdateCustomerDto) {
+  async updateCustomerProfile(id: string, dto: UpdateCustomerProfileDto) {
     await this.findCustomer(id);
     return this.prisma.customer.update({
       where: { id },
-      data: dto,
-      include: { owner: true },
+      data: this.buildCustomerUpdateData(dto),
     });
   }
 
@@ -615,11 +764,103 @@ export class MasterService {
     return this.prisma.customer.delete({ where: { id } });
   }
 
+  private async defaultOwnerId() {
+    const owner = await this.prisma.owner.findFirst({ orderBy: { code: 'asc' } });
+    if (!owner) {
+      throw new BadRequestException('系统中尚无货主，请先在基础数据中创建货主');
+    }
+    return owner.id;
+  }
+
+  private async generateCustomerCode(ownerId: string) {
+    const count = await this.prisma.customer.count({ where: { ownerId } });
+    return `C${String(count + 1).padStart(4, '0')}`;
+  }
+
+  private buildCustomerCreateData(dto: CreateCustomerProfileDto & { ownerId: string; code: string }) {
+    const contact = dto.contact ?? dto.contactInfo?.primaryContact;
+    return {
+      ownerId: dto.ownerId,
+      code: dto.code,
+      name: dto.name.trim(),
+      shortName: dto.shortName,
+      creditCode: dto.creditCode,
+      legalPerson: dto.legalPerson,
+      regAddress: dto.regAddress,
+      businessAddress: dto.businessAddress,
+      customerType: dto.customerType,
+      industry: dto.industry,
+      customerStatus: dto.customerStatus ?? 'ACTIVE',
+      contactInfo: (dto.contactInfo ?? Prisma.JsonNull) as Prisma.InputJsonValue,
+      financeInfo: (dto.financeInfo ?? Prisma.JsonNull) as Prisma.InputJsonValue,
+      contractInfo: (dto.contractInfo ?? Prisma.JsonNull) as Prisma.InputJsonValue,
+      businessRules: (dto.businessRules ?? Prisma.JsonNull) as Prisma.InputJsonValue,
+      complianceInfo: (dto.complianceInfo ?? Prisma.JsonNull) as Prisma.InputJsonValue,
+      customerSource: dto.customerSource,
+      customerLevel: dto.customerLevel,
+      estimatedOrders: dto.estimatedOrders,
+      estimatedFee: dto.estimatedFee,
+      remark: dto.remark,
+      regCapital: dto.regCapital,
+      establishDate: dto.establishDate,
+      businessScope: dto.businessScope,
+      regStatus: dto.regStatus,
+      apiSource: dto.apiSource,
+      apiFetchedAt: dto.apiSource ? new Date() : undefined,
+      contact,
+      isActive: dto.isActive ?? true,
+    };
+  }
+
+  private buildCustomerUpdateData(dto: UpdateCustomerProfileDto) {
+    const data: Prisma.CustomerUpdateInput = {};
+    if (dto.name !== undefined) data.name = dto.name.trim();
+    if (dto.shortName !== undefined) data.shortName = dto.shortName;
+    if (dto.creditCode !== undefined) data.creditCode = dto.creditCode;
+    if (dto.legalPerson !== undefined) data.legalPerson = dto.legalPerson;
+    if (dto.regAddress !== undefined) data.regAddress = dto.regAddress;
+    if (dto.businessAddress !== undefined) data.businessAddress = dto.businessAddress;
+    if (dto.customerType !== undefined) data.customerType = dto.customerType;
+    if (dto.industry !== undefined) data.industry = dto.industry;
+    if (dto.customerStatus !== undefined) data.customerStatus = dto.customerStatus;
+    if (dto.contactInfo !== undefined) {
+      data.contactInfo = dto.contactInfo as Prisma.InputJsonValue;
+    }
+    if (dto.financeInfo !== undefined) {
+      data.financeInfo = dto.financeInfo as Prisma.InputJsonValue;
+    }
+    if (dto.contractInfo !== undefined) {
+      data.contractInfo = dto.contractInfo as Prisma.InputJsonValue;
+    }
+    if (dto.businessRules !== undefined) {
+      data.businessRules = dto.businessRules as Prisma.InputJsonValue;
+    }
+    if (dto.complianceInfo !== undefined) {
+      data.complianceInfo = dto.complianceInfo as Prisma.InputJsonValue;
+    }
+    if (dto.customerSource !== undefined) data.customerSource = dto.customerSource;
+    if (dto.customerLevel !== undefined) data.customerLevel = dto.customerLevel;
+    if (dto.estimatedOrders !== undefined) data.estimatedOrders = dto.estimatedOrders;
+    if (dto.estimatedFee !== undefined) data.estimatedFee = dto.estimatedFee;
+    if (dto.remark !== undefined) data.remark = dto.remark;
+    if (dto.regCapital !== undefined) data.regCapital = dto.regCapital;
+    if (dto.establishDate !== undefined) data.establishDate = dto.establishDate;
+    if (dto.businessScope !== undefined) data.businessScope = dto.businessScope;
+    if (dto.regStatus !== undefined) data.regStatus = dto.regStatus;
+    if (dto.apiSource !== undefined) {
+      data.apiSource = dto.apiSource;
+      data.apiFetchedAt = new Date();
+    }
+    if (dto.contact !== undefined) data.contact = dto.contact;
+    else if (dto.contactInfo?.primaryContact !== undefined) {
+      data.contact = dto.contactInfo.primaryContact;
+    }
+    if (dto.isActive !== undefined) data.isActive = dto.isActive;
+    return data;
+  }
+
   private async findCustomer(id: string) {
-    const row = await this.prisma.customer.findUnique({
-      where: { id },
-      include: { owner: true },
-    });
+    const row = await this.prisma.customer.findUnique({ where: { id } });
     if (!row) throw new NotFoundException(`Customer ${id} not found`);
     return row;
   }

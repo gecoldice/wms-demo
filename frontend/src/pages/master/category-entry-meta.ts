@@ -4,6 +4,10 @@ import { masterStorageGetItem, masterStorageSetItem } from "./master-config-stor
 export interface CategoryEntryMeta {
   nameEn?: string;
   remark?: string;
+  /** 温藏类型（温度规格明细） */
+  storageType?: string;
+  tempMin?: number;
+  tempMax?: number;
   createdBy?: string;
   createdById?: string;
   createdAt?: string;

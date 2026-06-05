@@ -13,6 +13,7 @@ import {
   VehiclePhotoType,
 } from './appointment.constants';
 import { BusyLevelService } from './busy-level.service';
+import { WorkflowService } from '../workflow/workflow.service';
 import {
   ApproveGateEntryDto,
   ConfirmUnloadDto,
@@ -58,6 +59,7 @@ export class AppointmentService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly busyLevel: BusyLevelService,
+    private readonly workflow: WorkflowService,
   ) {}
 
   async list(params: {
@@ -515,6 +517,26 @@ export class AppointmentService {
       },
     });
     return { data: updated };
+  }
+
+  async requestFeeExitApproval(id: string, operatorId?: string) {
+    const appt = await this.getOrThrow(id);
+    if (appt.feePaid) {
+      throw new BadRequestException('已完成缴费，无需审批');
+    }
+    const existing = await this.workflow.getInstanceByBusiness('APPOINTMENT_FEE', id);
+    if (existing.data && ['PENDING', 'IN_APPROVAL'].includes(existing.data.status)) {
+      return { data: existing.data, message: '审批已在进行中' };
+    }
+    const started = await this.workflow.startInstance({
+      workflowCode: 'WF-07',
+      businessType: 'APPOINTMENT_FEE',
+      businessId: id,
+      warehouseId: appt.warehouseId,
+      creatorId: operatorId,
+      context: { appointmentNo: appt.appointmentNo, plateNumber: appt.plateNumber },
+    });
+    return started;
   }
 
   async approveFeeExit(id: string, operatorId?: string) {

@@ -103,6 +103,14 @@ export class AppointmentController {
     return this.appointmentService.confirmUnload(id, body);
   }
 
+  @Post(':id/request-fee-exit-approval')
+  requestFeeExitApproval(
+    @Param('id') id: string,
+    @Body() body: ApproveGateEntryDto,
+  ) {
+    return this.appointmentService.requestFeeExitApproval(id, body.operatorId);
+  }
+
   @Post(':id/approve-fee-exit')
   approveFeeExit(
     @Param('id') id: string,

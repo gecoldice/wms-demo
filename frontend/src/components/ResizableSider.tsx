@@ -5,12 +5,14 @@ import { MenuFoldOutlined, MenuUnfoldOutlined } from "@ant-design/icons";
 import { useNavigate } from "react-router-dom";
 import {
   findOpenKeys,
+  filterNavTree,
   isNavGroup,
   navBrandIcon,
   navTree,
   resolveSelectedKey,
   type NavItem,
 } from "../navRoutes";
+import { useAuth } from "../auth/AuthContext";
 
 const { Sider } = Layout;
 
@@ -48,6 +50,8 @@ function toMenuItems(
 
 export default function ResizableSider({ selectedKey }: ResizableSiderProps) {
   const navigate = useNavigate();
+  const { can, user, logout } = useAuth();
+  const filteredTree = useMemo(() => filterNavTree(navTree, can), [can]);
   const [collapsed, setCollapsed] = useState(false);
   const [width, setWidth] = useState(DEFAULT_WIDTH);
   const [dragging, setDragging] = useState(false);
@@ -56,19 +60,19 @@ export default function ResizableSider({ selectedKey }: ResizableSiderProps) {
   const startW = useRef(DEFAULT_WIDTH);
 
   const resolvedKey = useMemo(
-    () => resolveSelectedKey(selectedKey, navTree),
-    [selectedKey],
+    () => resolveSelectedKey(selectedKey, filteredTree),
+    [selectedKey, filteredTree],
   );
 
   useEffect(() => {
     if (!collapsed) {
-      setOpenKeys(findOpenKeys(resolvedKey, navTree));
+      setOpenKeys(findOpenKeys(resolvedKey, filteredTree));
     }
-  }, [resolvedKey, collapsed]);
+  }, [resolvedKey, collapsed, filteredTree]);
 
   const menuItems = useMemo(
-    () => toMenuItems(navTree, (path) => navigate(path)),
-    [navigate],
+    () => toMenuItems(filteredTree, (path) => navigate(path)),
+    [navigate, filteredTree],
   );
 
   const onOpenChange = useCallback((keys: string[]) => {
@@ -135,6 +139,12 @@ export default function ResizableSider({ selectedKey }: ResizableSiderProps) {
         <div className="sider-collapse-trigger" onClick={() => setCollapsed(!collapsed)}>
           {collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
         </div>
+        {!collapsed && user && (
+          <div className="sider-user-bar" style={{ padding: '8px 12px', color: '#aaa', fontSize: 12, borderTop: '1px solid #333' }}>
+            <div>{user.displayName}</div>
+            <a style={{ color: '#8ab4f8' }} onClick={() => { logout(); navigate('/login'); }}>退出</a>
+          </div>
+        )}
       </Sider>
       {!collapsed && (
         <div

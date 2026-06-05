@@ -6,6 +6,7 @@ export const PRODUCT_CATEGORY_CODE_PREFIX = "SP";
 export const BRAND_CATEGORY_CODE_PREFIX = "PP";
 export const STATUS_CATEGORY_CODE_PREFIX = "ZT";
 export const UNIT_DEFINITION_CODE_PREFIX = "DW";
+export const BARCODE_RULE_CODE_PREFIX = "TM";
 
 export const MASTER_CODE_DIGITS = 5;
 

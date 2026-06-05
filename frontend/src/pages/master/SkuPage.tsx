@@ -36,10 +36,10 @@ import {
   QueryButton,
   ResetButton,
 } from "../../components/ActionIconButtons";
-import { macaronColors } from "../../theme";
+import { useTableRowSelection } from "../../hooks/useTableRowSelection";
+import { useUiTheme } from "../../UiThemeProvider";
 import {
   masterApi,
-  type DictItem,
   type MsdsParseResult,
   type Owner,
   type Sku,
@@ -49,19 +49,14 @@ import MsdsPanel from "./MsdsPanel";
 import SkuFullscreenView from "./SkuFullscreenView";
 import SkuImageUpload from "./SkuImageUpload";
 import {
-  BarcodeRuleSection,
-  BatchAttributesSection,
-  FinanceSection,
+  BillingSection,
+  CategoryTripleFieldSection,
   InventoryControlSection,
-  MaterialCategorySection,
-  PackagingLogisticsSection,
-  PackagingSpecsSection,
+  OpsControlSection,
+  PackagingSpecsFormSection,
   QcSchemeSection,
-  UnitsSection,
-  WarehouseOpsSection,
 } from "./SkuExtendedSections";
 import {
-  CARGO_CATEGORIES,
   DG_FIELD_KEYS,
   FIRE_RISKS,
   GHS_HAZARD_CATEGORIES,
@@ -71,11 +66,13 @@ import {
   SIGNAL_WORDS,
   SKU_STATUS_LABELS,
   STORAGE_ZONES,
-  deriveStorageType,
 } from "./sku-ghs-options";
 import { skuListColumns } from "./sku-list-columns";
 import { opts, useSkuMasterOptions } from "./sku-master-config";
-import { buildStatusSelectOptions, normalizeGoodsStatusCode } from "./status-code-resolver";
+import { normalizeGoodsStatusCode } from "./status-code-resolver";
+import { SkuRequiredItem } from "./sku-form-utils";
+import { useProductCategoryOptions } from "./product-category-options";
+import { firstUnitValue, flattenUnitOptions, resolveUnitValue, unitSelectOptions, useUnitConfigOptions } from "./useUnitConfigOptions";
 
 const EMPTY_QUERY: SkuQueryParams = {};
 
@@ -130,6 +127,8 @@ function skuToForm(sku: Sku): Record<string, unknown> {
     weightUnit: sku.weightUnit,
     volumeUnit: sku.volumeUnit,
     lengthUnit: sku.lengthUnit,
+    widthUnit: ext.widthUnit ?? sku.lengthUnit,
+    heightUnit: ext.heightUnit ?? sku.lengthUnit,
     baseWeight: sku.baseWeight,
     baseVolume: sku.baseVolume,
     length: sku.length,
@@ -188,26 +187,31 @@ function buildDg(values: Record<string, unknown>) {
   return Object.keys(dg).length ? dg : undefined;
 }
 
+function normTagValue(v: unknown): string | undefined {
+  if (Array.isArray(v)) return (v[0] as string) || undefined;
+  return typeof v === "string" && v.trim() ? v : undefined;
+}
+
 function buildBody(v: Record<string, unknown>) {
   const ext = v.extendedAttributes as Record<string, unknown> | undefined;
   const qc = ext?.qcScheme as Record<string, unknown> | undefined;
-  const extendedAttributes = ext
-    ? {
-        ...ext,
-        qcScheme: qc
-          ? {
-              ...qc,
-              inspectionItems: Array.isArray(qc.inspectionItems)
-                ? (qc.inspectionItems as string[]).join("，")
-                : qc.inspectionItems,
-            }
-          : undefined,
-      }
-    : undefined;
+  const extendedAttributes = {
+    ...(ext ?? {}),
+    widthUnit: v.widthUnit ?? v.lengthUnit,
+    heightUnit: v.heightUnit ?? v.lengthUnit,
+    qcScheme: qc
+      ? {
+          ...qc,
+          inspectionItems: Array.isArray(qc.inspectionItems)
+            ? (qc.inspectionItems as string[]).join("，")
+            : qc.inspectionItems,
+        }
+      : ext?.qcScheme,
+  };
   return {
     ownerId: v.ownerId,
     materialNo: v.materialNo,
-    companyMaterialNo: v.companyMaterialNo,
+    companyMaterialNo: (v.companyMaterialNo as string) || (v.materialNo as string),
     mnemonicCode: v.mnemonicCode,
     cargoCategory: v.cargoCategory,
     barcode: v.barcode ?? v.materialNo,
@@ -218,23 +222,23 @@ function buildBody(v: Record<string, unknown>) {
     brand: v.brand,
     goodsStatus: normalizeGoodsStatusCode(v.goodsStatus as string) || undefined,
     imageUrl: v.imageUrl,
-    categoryLevel1: v.categoryLevel1,
-    categoryLevel2: v.categoryLevel2,
-    categoryLevel3: v.categoryLevel3,
-    unit: v.unit,
+    categoryLevel1: normTagValue(v.categoryLevel1),
+    categoryLevel2: normTagValue(v.categoryLevel2),
+    categoryLevel3: normTagValue(v.categoryLevel3),
+    unit: v.unit ?? "件",
     cargoTypeCode: v.cargoTypeCode ?? "G",
     packagingTypeCode: v.packagingTypeCode,
     isChemical: v.isChemical ?? false,
     isDangerousGoods: v.isDangerousGoods,
     skuStatus: v.skuStatus ?? "DRAFT",
-    batchManaged: v.batchManaged,
-    serialManaged: v.serialManaged,
+    batchManaged: v.batchManaged ?? false,
+    serialManaged: v.serialManaged ?? false,
     fifoManaged: v.fifoManaged ?? false,
-    temperatureManaged: v.temperatureManaged,
+    temperatureManaged: v.temperatureManaged ?? false,
     tempMin: v.tempMin,
     tempMax: v.tempMax,
     tempUnit: v.tempUnit,
-    expiryManaged: v.expiryManaged,
+    expiryManaged: v.expiryManaged ?? false,
     expiryUnit: v.expiryUnit,
     warningDays: v.warningDays,
     safetyStock: v.safetyStock,
@@ -286,11 +290,10 @@ function buildBody(v: Record<string, unknown>) {
 
 export default function SkuPage() {
   const masterOptions = useSkuMasterOptions();
+  const { colors } = useUiTheme();
   const [skus, setSkus] = useState<Sku[]>([]);
   const [owners, setOwners] = useState<Owner[]>([]);
-  const [packagingTypes, setPackagingTypes] = useState<DictItem[]>([]);
   const [editing, setEditing] = useState<Sku | null>(null);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detailOpen, setDetailOpen] = useState(false);
   const [fullscreenOpen, setFullscreenOpen] = useState(false);
   const [fullscreenValues, setFullscreenValues] = useState<Record<string, unknown>>({});
@@ -300,23 +303,25 @@ export default function SkuPage() {
   const [form] = Form.useForm();
   const [loading, setLoading] = useState(false);
 
+  const { selectedRowKeys, rowSelection, clearSelection, selectSingle, handleRowClick } =
+    useTableRowSelection(skus, (s) => s.id);
+  const selectedId = selectedRowKeys.length === 1 ? (selectedRowKeys[0] as string) : null;
+
+  const categoryOptions = useProductCategoryOptions();
+  const unitConfig = useUnitConfigOptions();
   const isDangerousGoods = Form.useWatch("isDangerousGoods", form);
-  const temperatureManaged = Form.useWatch("temperatureManaged", form);
-  const expiryManaged = Form.useWatch("expiryManaged", form);
   const msdsFileUrl = Form.useWatch("msdsFileUrl", form);
   const msdsFileName = Form.useWatch("msdsFileName", form);
 
   const load = useCallback(async (q: SkuQueryParams = query) => {
     setLoading(true);
     try {
-      const [skuRes, ownerRes, pkgRes] = await Promise.all([
+      const [skuRes, ownerRes] = await Promise.all([
         masterApi.listSkus(q),
         masterApi.listOwners(),
-        masterApi.listDict("packaging-types"),
       ]);
       setSkus(skuRes.data);
       setOwners(ownerRes.data);
-      setPackagingTypes(pkgRes.data);
     } catch (e) {
       message.error(String(e));
     } finally {
@@ -341,43 +346,91 @@ export default function SkuPage() {
     load({ ...EMPTY_QUERY });
   }
 
+  function defaultUnitFields() {
+    return {
+      weightUnit: firstUnitValue(unitConfig.weightUnits, "kg"),
+      volumeUnit: firstUnitValue(unitConfig.volumeUnits, "L"),
+      lengthUnit: firstUnitValue(unitConfig.lengthUnits, "m"),
+      widthUnit: firstUnitValue(unitConfig.lengthUnits, "m"),
+      heightUnit: firstUnitValue(unitConfig.lengthUnits, "m"),
+      tempUnit: firstUnitValue(unitConfig.tempUnits, "°C"),
+      expiryUnit: firstUnitValue(unitConfig.timeUnits, "d"),
+      safetyStockUnit: firstUnitValue(unitConfig.stockUnits, "pcs"),
+      maxStockUnit: firstUnitValue(unitConfig.stockUnits, "pcs"),
+      extendedAttributes: {
+        stockManaged: false,
+        stackingManaged: false,
+        warningDaysUnit: firstUnitValue(unitConfig.timeUnits, "d"),
+      },
+    };
+  }
+
   function startCreate() {
     setEditing(null);
-    setSelectedId(null);
+    clearSelection();
     setDetailOpen(true);
     form.resetFields();
     form.setFieldsValue({
-      batchManaged: true,
+      batchManaged: false,
+      serialManaged: false,
       fifoManaged: false,
       expiryManaged: false,
-      isChemical: false,
-      isDangerousGoods: false,
       temperatureManaged: false,
+      isDangerousGoods: false,
+      isValuable: false,
+      isFragile: false,
       skuStatus: "DRAFT",
       cargoTypeCode: "G",
       unit: "件",
-      tempUnit: "摄氏度",
-      expiryUnit: "天",
       storageType: "常温",
-      weightUnit: "千克",
-      volumeUnit: "升",
-      lengthUnit: "米",
-      maxStockUnit: "KG",
-      minStockUnit: "KG",
+      ...defaultUnitFields(),
     });
+  }
+
+  function normalizeSkuUnits(values: Record<string, unknown>) {
+    const all = flattenUnitOptions(unitConfig);
+    const unitFields = [
+      "weightUnit",
+      "volumeUnit",
+      "lengthUnit",
+      "widthUnit",
+      "heightUnit",
+      "tempUnit",
+      "expiryUnit",
+      "safetyStockUnit",
+      "maxStockUnit",
+      "minStockUnit",
+      "packagingTypeCode",
+    ] as const;
+    for (const key of unitFields) {
+      if (values[key]) values[key] = resolveUnitValue(all, values[key] as string);
+    }
+    const ext = values.extendedAttributes as Record<string, unknown> | undefined;
+    if (ext?.warningDaysUnit) {
+      ext.warningDaysUnit = resolveUnitValue(all, ext.warningDaysUnit as string);
+    }
+    const pack = ext?.packagingConversions as Record<string, Record<string, unknown>> | undefined;
+    if (pack) {
+      for (const level of Object.values(pack)) {
+        if (level?.fromUnit) level.fromUnit = resolveUnitValue(all, level.fromUnit as string);
+        if (level?.toUnit) level.toUnit = resolveUnitValue(all, level.toUnit as string);
+      }
+    }
   }
 
   function startEdit(sku: Sku) {
     setEditing(sku);
-    setSelectedId(sku.id);
+    selectSingle(sku.id);
     setDetailOpen(true);
-    form.setFieldsValue(skuToForm(sku));
+    const formValues = skuToForm(sku);
+    normalizeSkuUnits(formValues);
+    form.setFieldsValue(formValues);
   }
 
   function closeDetail() {
     setDetailOpen(false);
     setEditing(null);
-    setSelectedId(null);
+    clearSelection();
     form.resetFields();
   }
 
@@ -385,17 +438,6 @@ export default function SkuPage() {
     if (!editing) {
       form.setFieldValue("companyMaterialNo", e.target.value);
     }
-  }
-
-  function onTemperatureChange() {
-    const managed = form.getFieldValue("temperatureManaged");
-    if (!managed) {
-      form.setFieldsValue({ storageType: "常温", tempMin: undefined, tempMax: undefined });
-      return;
-    }
-    const st = deriveStorageType(true, form.getFieldValue("tempMin"), form.getFieldValue("tempMax"));
-    form.setFieldValue("storageType", st);
-    form.setFieldValue("temperatureControlType", st);
   }
 
   function applyMsdsResult(result: MsdsParseResult) {
@@ -490,16 +532,19 @@ export default function SkuPage() {
     load();
   }
 
-  async function handleDelete(id?: string) {
-    const target = id ?? selectedId;
-    if (!target) {
-      message.warning("请先选择一条 SKU");
+  async function handleDelete() {
+    const targets = selectedRowKeys as string[];
+    if (!targets.length) {
+      message.warning("请先选择 SKU");
       return;
     }
     try {
-      await masterApi.deleteSku(target);
-      message.success("SKU 已删除");
-      if (editing?.id === target || selectedId === target) closeDetail();
+      for (const id of targets) {
+        await masterApi.deleteSku(id);
+      }
+      message.success(targets.length > 1 ? `已删除 ${targets.length} 条 SKU` : "SKU 已删除");
+      if (editing && targets.includes(editing.id)) closeDetail();
+      clearSelection();
       load();
     } catch (e) {
       message.error(String(e));
@@ -768,240 +813,101 @@ export default function SkuPage() {
   );
 
   const materialSection = (
-    <Row gutter={16}>
-      <Col span={12}>
-        <Form.Item name="ownerId" label="货主" rules={[{ required: true }]}>
+    <Row gutter={12}>
+      <Col span={8}>
+        <SkuRequiredItem name="ownerId" label="货主">
           <Select
             showSearch
             optionFilterProp="label"
             disabled={!!editing}
             options={owners.map((o) => ({ value: o.id, label: `${o.code} ${o.name}` }))}
           />
-        </Form.Item>
+        </SkuRequiredItem>
       </Col>
-      <Col span={12}>
-        <Form.Item name="materialNo" label="货主物料号" rules={[{ required: true }]}>
+      <Col span={8}>
+        <SkuRequiredItem name="materialNo" label="货主物料号">
           <Input disabled={!!editing} onChange={onMaterialNoChange} />
-        </Form.Item>
+        </SkuRequiredItem>
       </Col>
-      <Col span={12}>
-        <Form.Item
-          name="companyMaterialNo"
-          label="我司物料号"
-          rules={[{ required: true }]}
-          tooltip="系统唯一，新建时默认等于货主物料号"
-        >
+      <Col span={8}>
+        <Form.Item name="companyMaterialNo" label="我司物料号" tooltip="系统唯一，新建时默认等于货主物料号">
           <Input disabled={!!editing} />
         </Form.Item>
       </Col>
-      <Col span={12}>
-        <Form.Item name="nameCn" label="中文品名" rules={[{ required: true }]}>
+      <Col span={8}>
+        <SkuRequiredItem name="nameCn" label="中文品名">
           <Input />
-        </Form.Item>
+        </SkuRequiredItem>
       </Col>
-      <Col span={12}>
-        <Form.Item name="nameEn" label="英文品名" rules={[{ required: true }]}>
+      <Col span={8}>
+        <SkuRequiredItem name="nameEn" label="英文品名">
           <Input />
-        </Form.Item>
+        </SkuRequiredItem>
       </Col>
-      <Col span={12}>
-        <Form.Item name="subtitle" label="商品副标题">
-          <Input placeholder="可选" />
-        </Form.Item>
-      </Col>
-      <Col span={12}>
+      <Col span={8}>
         <Form.Item name="brand" label="品牌">
           <Select allowClear showSearch mode="tags" maxCount={1} options={opts(masterOptions.brands)} placeholder="可选择或输入" />
         </Form.Item>
       </Col>
-      <Col span={12}>
-        <Form.Item name="categoryLevel1" label="商品分类（一级）">
-          <Input placeholder="一级分类" />
-        </Form.Item>
+      <Col span={24}>
+        <CategoryTripleFieldSection form={form} categoryOptions={categoryOptions} />
       </Col>
-      <Col span={12}>
-        <Form.Item name="categoryLevel2" label="商品分类（二级）">
-          <Input placeholder="二级分类" />
-        </Form.Item>
-      </Col>
-      <Col span={12}>
-        <Form.Item name="categoryLevel3" label="商品分类（三级）">
-          <Input placeholder="三级分类" />
-        </Form.Item>
-      </Col>
-      <Col span={12}>
-        <Form.Item name="spec" label="规格型号">
-          <Input placeholder="规格型号" />
-        </Form.Item>
-      </Col>
-      <Col span={12}>
-        <Form.Item name="goodsStatus" label="状态">
-          <Select
-            allowClear
-            showSearch
-            optionFilterProp="label"
-            placeholder="选择状态编码"
-            options={buildStatusSelectOptions()}
-          />
-        </Form.Item>
-      </Col>
-      <Col span={12}>
-        <Form.Item name="cargoCategory" label="货物类别">
-          <Select
-            showSearch
-            allowClear
-            options={CARGO_CATEGORIES.map((v) => ({ value: v, label: v }))}
-            placeholder="可选择或输入"
-            mode="tags"
-            maxCount={1}
-          />
-        </Form.Item>
-      </Col>
-      <Col span={12}>
-        <Form.Item name="mnemonicCode" label="助记码">
-          <Input />
-        </Form.Item>
-      </Col>
-      <Col span={12}>
-        <Form.Item name="barcode" label="条码/二维码" rules={[{ required: true }]}>
-          <Input />
-        </Form.Item>
-      </Col>
-      <Col span={12}>
+      <Col span={8}>
         <Form.Item name="imageUrl" label="商品图片">
           <SkuImageUpload />
         </Form.Item>
       </Col>
       <Col span={8}>
-        <Form.Item name="isChemical" label="是否化工品" valuePropName="checked" rules={[{ required: true, message: "请选择" }]}>
+        <Form.Item name="isDangerousGoods" label="是否危险品" valuePropName="checked">
           <Switch checkedChildren="Y" unCheckedChildren="N" />
         </Form.Item>
       </Col>
-      <Col span={8}>
-        <Form.Item name="isDangerousGoods" label="是否危险品" valuePropName="checked" rules={[{ required: true, message: "请选择" }]}>
-          <Switch checkedChildren="Y" unCheckedChildren="N" />
-        </Form.Item>
-      </Col>
-      <Col span={8}>
-        <Form.Item name="batchManaged" label="是否批次管理" valuePropName="checked" rules={[{ required: true, message: "请选择" }]}>
-          <Switch checkedChildren="Y" unCheckedChildren="N" />
-        </Form.Item>
-      </Col>
-      <Col span={8}>
-        <Form.Item name="fifoManaged" label="是否先进先出" valuePropName="checked" rules={[{ required: true, message: "请选择" }]}>
-          <Switch checkedChildren="Y" unCheckedChildren="N" />
-        </Form.Item>
-      </Col>
-      <Col span={8}>
-        <Form.Item name="temperatureManaged" label="是否温控管理" valuePropName="checked" rules={[{ required: true, message: "请选择" }]}>
-          <Switch checkedChildren="Y" unCheckedChildren="N" onChange={onTemperatureChange} />
-        </Form.Item>
-      </Col>
-      {temperatureManaged && (
-        <>
-          <Col span={6}>
-            <Form.Item name="tempMin" label="温度下限(℃)">
-              <InputNumber style={{ width: "100%" }} onChange={onTemperatureChange} />
-            </Form.Item>
-          </Col>
-          <Col span={6}>
-            <Form.Item name="tempMax" label="温度上限(℃)">
-              <InputNumber style={{ width: "100%" }} onChange={onTemperatureChange} />
-            </Form.Item>
-          </Col>
-          <Col span={6}>
-            <Form.Item name="tempUnit" label="温度单位">
-              <Select options={[{ value: "摄氏度", label: "摄氏度" }]} />
-            </Form.Item>
-          </Col>
-          <Col span={6}>
-            <Form.Item name="storageType" label="温藏类型">
-              <Input readOnly />
-            </Form.Item>
-          </Col>
-        </>
-      )}
-      <Col span={8}>
-        <Form.Item name="expiryManaged" label="是否有效期管理" valuePropName="checked" rules={[{ required: true, message: "请选择" }]}>
-          <Switch checkedChildren="Y" unCheckedChildren="N" />
-        </Form.Item>
-      </Col>
-      {expiryManaged && (
-        <>
-          <Col span={8}>
-            <Form.Item name="shelfLifeDays" label="有效期天数">
-              <InputNumber style={{ width: "100%" }} min={0} />
-            </Form.Item>
-          </Col>
-          <Col span={8}>
-            <Form.Item name="expiryUnit" label="有效期单位" rules={[{ required: true }]}>
-              <Select options={opts(masterOptions.expiryUnits)} />
-            </Form.Item>
-          </Col>
-          <Col span={8}>
-            <Form.Item name="warningDays" label="效期预警天数">
-              <InputNumber style={{ width: "100%" }} min={0} />
-            </Form.Item>
-          </Col>
-        </>
-      )}
-      {!temperatureManaged && (
-        <Col span={8}>
-          <Form.Item name="storageType" label="温藏类型">
-            <Input readOnly value="常温" />
-          </Form.Item>
-        </Col>
-      )}
       <Form.Item name="cargoTypeCode" hidden initialValue="G">
         <Input />
       </Form.Item>
       <Form.Item name="skuStatus" hidden initialValue="DRAFT">
         <Input />
       </Form.Item>
+      <Form.Item name="barcode" hidden>
+        <Input />
+      </Form.Item>
+      <Form.Item name="unit" hidden initialValue="件">
+        <Input />
+      </Form.Item>
     </Row>
   );
 
   const basicSection = (
-    <Row gutter={16}>
+    <Row gutter={12}>
       <Col span={8}>
-        <Form.Item name="weightUnit" label="重量单位" rules={[{ required: true }]}>
-          <Select options={opts(masterOptions.weightUnits)} />
-        </Form.Item>
+        <SkuRequiredItem name="weightUnit" label="重量单位">
+          <Select showSearch allowClear optionFilterProp="label" options={unitSelectOptions(unitConfig.weightUnits)} loading={unitConfig.loading} placeholder="选择单位" />
+        </SkuRequiredItem>
       </Col>
       <Col span={8}>
-        <Form.Item name="volumeUnit" label="体积单位" rules={[{ required: true }]}>
-          <Select options={opts(masterOptions.volumeUnits)} />
-        </Form.Item>
+        <SkuRequiredItem name="volumeUnit" label="体积单位">
+          <Select showSearch allowClear optionFilterProp="label" options={unitSelectOptions(unitConfig.volumeUnits)} loading={unitConfig.loading} placeholder="选择单位" />
+        </SkuRequiredItem>
       </Col>
       <Col span={8}>
-        <Form.Item name="lengthUnit" label="长度单位" rules={[{ required: true }]}>
-          <Select options={opts(masterOptions.lengthUnits)} />
-        </Form.Item>
+        <SkuRequiredItem name="lengthUnit" label="长度单位">
+          <Select showSearch allowClear optionFilterProp="label" options={unitSelectOptions(unitConfig.lengthUnits)} loading={unitConfig.loading} placeholder="选择单位" />
+        </SkuRequiredItem>
       </Col>
       <Col span={8}>
-        <Form.Item name="unit" label="基本单位" rules={[{ required: true }]}>
-          <Select options={opts(masterOptions.baseUnits)} />
-        </Form.Item>
+        <SkuRequiredItem name="widthUnit" label="宽度单位">
+          <Select showSearch allowClear optionFilterProp="label" options={unitSelectOptions(unitConfig.lengthUnits)} loading={unitConfig.loading} placeholder="选择单位" />
+        </SkuRequiredItem>
       </Col>
       <Col span={8}>
-        <Form.Item name="baseWeight" label="重量(基)" rules={[{ required: true }]}>
-          <InputNumber style={{ width: "100%" }} min={0} />
-        </Form.Item>
+        <SkuRequiredItem name="heightUnit" label="高度单位">
+          <Select showSearch allowClear optionFilterProp="label" options={unitSelectOptions(unitConfig.lengthUnits)} loading={unitConfig.loading} placeholder="选择单位" />
+        </SkuRequiredItem>
       </Col>
       <Col span={8}>
-        <Form.Item name="baseVolume" label="体积(基)" rules={[{ required: true }]}>
-          <InputNumber style={{ width: "100%" }} min={0} />
-        </Form.Item>
-      </Col>
-      <Col span={8}>
-        <Form.Item name="packagingTypeCode" label="包装类型">
-          <Select allowClear options={packagingTypes.map((p) => ({ value: p.code, label: p.nameCn ?? p.code }))} />
-        </Form.Item>
-      </Col>
-      <Col span={8}>
-        <Form.Item name="dimensions" label="尺寸(汇总)">
-          <Input placeholder="默认无" />
-        </Form.Item>
+        <SkuRequiredItem name="packagingTypeCode" label="包装类型">
+          <Select allowClear showSearch optionFilterProp="label" options={unitSelectOptions(unitConfig.packagingTypeUnits)} loading={unitConfig.loading} placeholder="选择包装类型" />
+        </SkuRequiredItem>
       </Col>
       <Col span={8}>
         <Form.Item name="model" label="型号">
@@ -1021,26 +927,6 @@ export default function SkuPage() {
       <Col span={8}>
         <Form.Item name="material" label="材质">
           <Input placeholder="默认无" />
-        </Form.Item>
-      </Col>
-      <Col span={6}>
-        <Form.Item name="maxStock" label="最大库存">
-          <InputNumber style={{ width: "100%" }} min={0} />
-        </Form.Item>
-      </Col>
-      <Col span={6}>
-        <Form.Item name="maxStockUnit" label="最大库存单位">
-          <Select options={opts(masterOptions.stockUnits)} />
-        </Form.Item>
-      </Col>
-      <Col span={6}>
-        <Form.Item name="minStock" label="最小库存">
-          <InputNumber style={{ width: "100%" }} min={0} />
-        </Form.Item>
-      </Col>
-      <Col span={6}>
-        <Form.Item name="minStockUnit" label="最小库存单位">
-          <Select options={opts(masterOptions.stockUnits)} />
         </Form.Item>
       </Col>
     </Row>
@@ -1085,21 +971,16 @@ export default function SkuPage() {
                 </>
               ),
             },
+            { key: "control", label: "管控属性", children: controlSection },
           ]
         : []),
-      { key: "control", label: "管控属性", children: controlSection },
-      { key: "category", label: "物料分类", children: <MaterialCategorySection options={masterOptions} /> },
-      { key: "inventory", label: "库存管控", children: <InventoryControlSection options={masterOptions} /> },
-      { key: "warehouse", label: "仓储作业", children: <WarehouseOpsSection options={masterOptions} /> },
-      { key: "packaging", label: "包装物流", children: <PackagingLogisticsSection options={masterOptions} /> },
-      { key: "finance", label: "财务属性", children: <FinanceSection options={masterOptions} /> },
-      { key: "units", label: "计量单位", children: <UnitsSection options={masterOptions} /> },
-      { key: "packSpecs", label: "包装规格", children: <PackagingSpecsSection options={masterOptions} /> },
-      { key: "batchAttrs", label: "批次属性", children: <BatchAttributesSection options={masterOptions} /> },
-      { key: "barcodeRule", label: "条码规则", children: <BarcodeRuleSection options={masterOptions} /> },
+      { key: "inventory", label: "库存管控", children: <InventoryControlSection options={masterOptions} form={form} unitConfig={unitConfig} /> },
+      { key: "warehouse", label: "作业管控", children: <OpsControlSection options={masterOptions} form={form} unitConfig={unitConfig} /> },
+      { key: "packaging", label: "包装规格", children: <PackagingSpecsFormSection options={masterOptions} form={form} unitConfig={unitConfig} /> },
+      { key: "finance", label: "计费属性", children: <BillingSection options={masterOptions} /> },
       { key: "qcScheme", label: "质检方案", children: <QcSchemeSection options={masterOptions} /> },
     ],
-    [isDangerousGoods, ghsPanels, masterOptions, msdsFileUrl, msdsFileName, materialSection, basicSection, controlSection],
+    [isDangerousGoods, ghsPanels, masterOptions, msdsFileUrl, msdsFileName, materialSection, basicSection, controlSection, form, unitConfig, categoryOptions],
   );
 
   const selectedSku = skus.find((s) => s.id === selectedId);
@@ -1224,13 +1105,28 @@ export default function SkuPage() {
                     size="small"
                     icon={<EditOutlined />}
                     title="编辑"
-                    disabled={!selectedId}
+                    disabled={selectedRowKeys.length !== 1}
                     onClick={() => {
                       if (selectedSku) startEdit(selectedSku);
                     }}
                   />
-                  <Popconfirm title="确认删除所选 SKU？" onConfirm={() => handleDelete()} disabled={!selectedId}>
-                    <Button type="text" size="small" icon={<MinusOutlined />} title="删除" danger disabled={!selectedId} />
+                  <Popconfirm
+                    title={
+                      selectedRowKeys.length > 1
+                        ? `确认删除选中的 ${selectedRowKeys.length} 条 SKU？`
+                        : "确认删除所选 SKU？"
+                    }
+                    onConfirm={() => handleDelete()}
+                    disabled={!selectedRowKeys.length}
+                  >
+                    <Button
+                      type="text"
+                      size="small"
+                      icon={<MinusOutlined />}
+                      title="删除"
+                      danger
+                      disabled={!selectedRowKeys.length}
+                    />
                   </Popconfirm>
                 </Space>
               }
@@ -1254,19 +1150,16 @@ export default function SkuPage() {
                     size="small"
                     pagination={{ pageSize: 15, size: "small" }}
                     scroll={{ x: "max-content", y: scrollY }}
-                    rowSelection={{
-                      type: "radio",
-                      selectedRowKeys: selectedId ? [selectedId] : [],
-                      onChange: (keys) => setSelectedId((keys[0] as string) ?? null),
-                    }}
+                    rowSelection={rowSelection}
                     onRow={(r) => ({
-                      onClick: () => {
-                        setSelectedId(r.id);
-                        startEdit(r);
+                      onClick: (e) => {
+                        const multi = e.shiftKey || e.ctrlKey || e.metaKey;
+                        handleRowClick(r, e);
+                        if (!multi) startEdit(r);
                       },
                       style: {
                         cursor: "pointer",
-                        background: selectedId === r.id ? macaronColors.selectedRow : undefined,
+                        background: selectedRowKeys.includes(r.id) ? colors.selectedRow : undefined,
                       },
                     })}
                     columns={skuListColumns(owners)}
@@ -1324,7 +1217,7 @@ export default function SkuPage() {
                     </Space>
                   </div>
                   <div className="sku-detail-scroll sku-detail-form">
-                    <Form form={form} layout="vertical" requiredMark>
+                    <Form form={form} layout="vertical" requiredMark={false} className="sku-detail-form">
                       <AppCollapse
                         items={detailSections}
                         defaultActiveKey={["material", "basic", "inventory"]}

@@ -27,13 +27,19 @@ import {
   UpdateZoneDto,
 } from './dto/org.dto';
 import {
-  CreateCustomerDto,
   CreateOwnerDto,
   CreateSupplierDto,
-  UpdateCustomerDto,
   UpdateOwnerDto,
   UpdateSupplierDto,
 } from './dto/partner.dto';
+import {
+  CreateCustomerProfileDto,
+  UpdateCustomerProfileDto,
+} from './dto/customer-profile.dto';
+import {
+  CreateSupplierProfileDto,
+  UpdateSupplierProfileDto,
+} from './dto/supplier-profile.dto';
 import { CreateSkuDto, UpdateSkuDto } from './dto/sku.dto';
 import {
   CreateUnitDefinitionDto,
@@ -219,9 +225,17 @@ export class MasterController {
     return { data: await this.master.deleteOwner(id) };
   }
 
+  @Get('suppliers/company-lookup')
+  async lookupSupplierCompany(@Query('name') name: string) {
+    return { data: await this.master.lookupCompany(name) };
+  }
+
   @Get('suppliers')
-  async listSuppliers(@Query('ownerId') ownerId?: string) {
-    return { data: await this.master.listSuppliers(ownerId) };
+  async listSuppliers(
+    @Query('ownerId') ownerId?: string,
+    @Query('keyword') keyword?: string,
+  ) {
+    return { data: await this.master.listSuppliers(ownerId, keyword) };
   }
 
   @Get('suppliers/:id')
@@ -230,13 +244,22 @@ export class MasterController {
   }
 
   @Post('suppliers')
-  async createSupplier(@Body() dto: CreateSupplierDto) {
-    return { data: await this.master.createSupplier(dto) };
+  async createSupplier(@Body() dto: CreateSupplierDto | CreateSupplierProfileDto) {
+    if ('supplierStatus' in dto || 'contactInfo' in dto || !('ownerId' in dto && dto.ownerId)) {
+      return { data: await this.master.createSupplierProfile(dto as CreateSupplierProfileDto) };
+    }
+    return { data: await this.master.createSupplier(dto as CreateSupplierDto) };
   }
 
   @Put('suppliers/:id')
-  async updateSupplier(@Param('id') id: string, @Body() dto: UpdateSupplierDto) {
-    return { data: await this.master.updateSupplier(id, dto) };
+  async updateSupplier(
+    @Param('id') id: string,
+    @Body() dto: UpdateSupplierDto | UpdateSupplierProfileDto,
+  ) {
+    if ('supplierStatus' in dto || 'contactInfo' in dto || 'procurementRules' in dto) {
+      return { data: await this.master.updateSupplierProfile(id, dto as UpdateSupplierProfileDto) };
+    }
+    return { data: await this.master.updateSupplier(id, dto as UpdateSupplierDto) };
   }
 
   @Delete('suppliers/:id')
@@ -244,9 +267,17 @@ export class MasterController {
     return { data: await this.master.deleteSupplier(id) };
   }
 
+  @Get('customers/company-lookup')
+  async lookupCompany(@Query('name') name: string) {
+    return { data: await this.master.lookupCompany(name) };
+  }
+
   @Get('customers')
-  async listCustomers(@Query('ownerId') ownerId?: string) {
-    return { data: await this.master.listCustomers(ownerId) };
+  async listCustomers(
+    @Query('ownerId') ownerId?: string,
+    @Query('keyword') keyword?: string,
+  ) {
+    return { data: await this.master.listCustomers(ownerId, keyword) };
   }
 
   @Get('customers/:id')
@@ -255,13 +286,13 @@ export class MasterController {
   }
 
   @Post('customers')
-  async createCustomer(@Body() dto: CreateCustomerDto) {
-    return { data: await this.master.createCustomer(dto) };
+  async createCustomer(@Body() dto: CreateCustomerProfileDto) {
+    return { data: await this.master.createCustomerProfile(dto) };
   }
 
   @Put('customers/:id')
-  async updateCustomer(@Param('id') id: string, @Body() dto: UpdateCustomerDto) {
-    return { data: await this.master.updateCustomer(id, dto) };
+  async updateCustomer(@Param('id') id: string, @Body() dto: UpdateCustomerProfileDto) {
+    return { data: await this.master.updateCustomerProfile(id, dto) };
   }
 
   @Delete('customers/:id')

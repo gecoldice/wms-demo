@@ -79,6 +79,76 @@ export const PRESET_STATUS_LABELS = [
   "合格品",
 ] as const;
 
+/** 常见包装类型 */
+export const PRESET_PACKAGING_LABELS = [
+  "纸箱",
+  "木箱",
+  "铁桶",
+  "塑料桶",
+  "IBC桶",
+  "吨袋",
+  "袋装",
+  "瓶装",
+  "罐装",
+  "托盘",
+  "周转箱",
+  "泡沫箱",
+  "编织袋",
+  "复合袋",
+  "牛皮纸袋",
+  "金属桶",
+  "玻璃瓶",
+  "PET瓶",
+  "软管",
+  "散装",
+  "裸装",
+  "集装箱",
+  "罐车",
+  "桶装",
+  "盒装",
+  "卷装",
+  "捆扎",
+  "架装",
+] as const;
+
+/** 温藏类型 / 温度区间 */
+export const PRESET_TEMPERATURE_LABELS = [
+  "常温(15-25℃)",
+  "阴凉(0-20℃)",
+  "冷藏(2-8℃)",
+  "冷冻(-18℃以下)",
+  "深冷(-40℃以下)",
+  "恒温(20±2℃)",
+  "超低温(-80℃)",
+  "避光常温",
+  "控温(10-30℃)",
+  "高温(30-40℃)",
+] as const;
+
+/** 常见颜色 */
+export const PRESET_COLOR_LABELS = [
+  "红色",
+  "橙色",
+  "黄色",
+  "绿色",
+  "蓝色",
+  "紫色",
+  "黑色",
+  "白色",
+  "灰色",
+  "棕色",
+  "透明",
+  "本色",
+  "银色",
+  "金色",
+  "粉色",
+  "米色",
+  "彩色",
+] as const;
+
+/** 温度一级分类 key */
+export const TEMPERATURE_L1_KEY = "l1-temperature";
+
 function presetL2Key(label: string) {
   return `l2-${label.replace(/\s+/g, "-")}`;
 }
@@ -88,6 +158,41 @@ export const DEFAULT_STATUS_CATEGORIES: StatusL1Def[] = [
     key: "l1-goods-status",
     label: "货物状态",
     children: PRESET_STATUS_LABELS.map((label) => l2(presetL2Key(label), label)),
+  },
+  {
+    key: "l1-packaging",
+    label: "包装",
+    children: PRESET_PACKAGING_LABELS.map((label) => l2(presetL2Key(label), label)),
+  },
+  {
+    key: "l1-temperature",
+    label: "温度",
+    children: PRESET_TEMPERATURE_LABELS.map((label) => l2(presetL2Key(label), label)),
+  },
+  {
+    key: "l1-model",
+    label: "型号",
+    children: [],
+  },
+  {
+    key: "l1-style",
+    label: "款式",
+    children: [],
+  },
+  {
+    key: "l1-color",
+    label: "颜色",
+    children: PRESET_COLOR_LABELS.map((label) => l2(presetL2Key(label), label)),
+  },
+  {
+    key: "l1-material",
+    label: "材质",
+    children: [],
+  },
+  {
+    key: "l1-size",
+    label: "尺寸",
+    children: [],
   },
 ];
 

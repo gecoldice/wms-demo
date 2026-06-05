@@ -1,5 +1,5 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useState, type MouseEvent, type Ref } from "react";
-import { Button, Card, Form, Input, Modal, Popconfirm, Radio, Select, Space, message } from "antd";
+import { Button, Card, Form, Input, InputNumber, Modal, Popconfirm, Radio, Select, Space, message } from "antd";
 import { DownOutlined, EditOutlined, MinusOutlined, PlusOutlined, UpOutlined } from "@ant-design/icons";
 import type { Sku } from "./api";
 import {
@@ -53,12 +53,21 @@ import {
   normGoodsStatus,
   type StatusTreeNode,
 } from "./status-category-tree";
+import { isGoodsStatusCategory, translateStatusNameEn } from "./status-name-translate";
+import {
+  TEMPERATURE_L1_KEY,
+  isTemperatureCategory,
+  parseTemperaturePresetLabel,
+  resolveTemperatureSpec,
+} from "./status-temperature";
+import { STORAGE_TYPE_OPTIONS } from "./SkuExtendedSections";
 
 export interface StatusCategoryPanelProps {
   skus: Sku[];
   resetKey?: number;
   onActivate?: () => void;
   onCatalogChange?: () => void;
+  onSelectL1?: (l1Key: string | null) => void;
 }
 
 export interface StatusCategoryPanelRef {
@@ -71,6 +80,7 @@ function StatusCategoryPanelInner(
   resetKey = 0,
   onActivate,
   onCatalogChange,
+  onSelectL1,
 }: StatusCategoryPanelProps,
   ref: Ref<StatusCategoryPanelRef>,
 ) {
@@ -101,6 +111,9 @@ function StatusCategoryPanelInner(
   const [dirModalCode, setDirModalCode] = useState("");
   const [dirModalNameEn, setDirModalNameEn] = useState("");
   const [dirModalRemark, setDirModalRemark] = useState("");
+  const [dirModalStorageType, setDirModalStorageType] = useState("");
+  const [dirModalTempMin, setDirModalTempMin] = useState<number | undefined>();
+  const [dirModalTempMax, setDirModalTempMax] = useState<number | undefined>();
 
   const [categoryCodes, setCategoryCodes] = useState<Record<string, string>>(() =>
     initStatusCategoryCodes(loadCustomL1(), loadCustomL2(), loadCustomL3()),
@@ -170,11 +183,21 @@ function StatusCategoryPanelInner(
   );
 
   const saveStatusMeta = useCallback(
-    (dirKey: string, patch?: { nameEn?: string; remark?: string; isNew?: boolean }) => {
+    (dirKey: string, patch?: {
+      nameEn?: string;
+      remark?: string;
+      storageType?: string;
+      tempMin?: number;
+      tempMax?: number;
+      isNew?: boolean;
+    }) => {
       const map = loadStatusCategoryMeta();
       map[dirKey] = touchCategoryMeta(patch?.isNew ? undefined : map[dirKey], {
         nameEn: patch?.nameEn,
         remark: patch?.remark,
+        storageType: patch?.storageType,
+        tempMin: patch?.tempMin,
+        tempMax: patch?.tempMax,
       });
       persistStatusCategoryMeta(map);
       onCatalogChange?.();
@@ -259,15 +282,17 @@ function StatusCategoryPanelInner(
   function handleL1Click(key: string) {
     if (selectedL1 === key && !selectedL2 && !selectedL3Key && dirFocus === "category") {
       clearSelection();
+      onSelectL1?.(null);
       return;
     }
     onActivate?.();
     setSelectedL1(key);
     setSelectedL2(null);
     setSelectedL3Key(null);
-    setExpandedL1(key);
+    setExpandedL1(null);
     setExpandedL2(null);
     setDirFocus("category");
+    onSelectL1?.(key);
   }
 
   function handleL2Click(l1Key: string, l2Key: string) {
@@ -340,16 +365,15 @@ function StatusCategoryPanelInner(
     setDirModalLabel("");
     setDirModalNameEn("");
     setDirModalRemark("");
+    setDirModalStorageType("");
+    setDirModalTempMin(undefined);
+    setDirModalTempMax(undefined);
     setDirModalCode(nextStatusCategoryCode(categoryCodes));
     if (!selectedL1) {
       setDirModalAddLevel("top");
-    } else if (!selectedL2 || dirFocus === "category") {
+    } else {
       setDirModalAddLevel("sub");
       setDirModalL1(selectedL1);
-    } else {
-      setDirModalAddLevel("l3");
-      setDirModalL1(selectedL1);
-      setDirModalL2(selectedL2 ?? undefined);
     }
     setDirModalOpen(true);
   }
@@ -363,8 +387,12 @@ function StatusCategoryPanelInner(
     setDirModalLabel(row.nameCn);
     setDirModalCode(row.categoryCode);
     const meta = loadStatusCategoryMeta();
+    const spec = resolveTemperatureSpec(row.dirKey, row.nameCn, meta[row.dirKey]);
     setDirModalNameEn(meta[row.dirKey]?.nameEn ?? row.nameEn);
     setDirModalRemark(meta[row.dirKey]?.remark ?? row.remark);
+    setDirModalStorageType(spec.storageType);
+    setDirModalTempMin(spec.tempMin);
+    setDirModalTempMax(spec.tempMax);
     setDirModalOpen(true);
   }
 
@@ -421,8 +449,45 @@ function StatusCategoryPanelInner(
     setDirModalOpen(true);
   }
 
+  function buildTemperatureDisplayName(
+    storageType: string,
+    tempMin?: number,
+    tempMax?: number,
+  ): string {
+    if (tempMin != null && tempMax != null) {
+      return `${storageType}(${tempMin}-${tempMax}℃)`;
+    }
+    if (tempMax != null && tempMin == null) {
+      return `${storageType}(${tempMax}℃以下)`;
+    }
+    return storageType;
+  }
+
+  function temperatureMetaPatch() {
+    if (!isTemperatureCategory(dirModalL1 || selectedL1 || "")) return {};
+    return {
+      storageType: dirModalStorageType.trim(),
+      tempMin: dirModalTempMin,
+      tempMax: dirModalTempMax,
+    };
+  }
+
   function saveDirectoryModal() {
-    const label = dirModalLabel.trim();
+    let label = dirModalLabel.trim();
+    if (isTemperatureCategory(dirModalL1 || selectedL1 || "")) {
+      if (!dirModalStorageType.trim()) {
+        message.warning("请选择温藏类型");
+        return;
+      }
+      if (!label) {
+        label = buildTemperatureDisplayName(
+          dirModalStorageType.trim(),
+          dirModalTempMin,
+          dirModalTempMax,
+        );
+        setDirModalLabel(label);
+      }
+    }
     if (!label) {
       message.warning("请输入目录名称");
       return;
@@ -458,13 +523,17 @@ function StatusCategoryPanelInner(
         const codeMap = { ...categoryCodes, [l2DirKey(dirModalL1, key)]: code };
         setCategoryCodes(codeMap);
         persistCodeMap(STATUS_CATEGORY_CODES_KEY, codeMap);
+        const resolvedNameEn = isGoodsStatusCategory(dirModalL1)
+          ? ""
+          : dirModalNameEn.trim() || translateStatusNameEn(dirModalL1, label);
         saveStatusMeta(l2DirKey(dirModalL1, key), {
-          nameEn: dirModalNameEn.trim(),
+          nameEn: resolvedNameEn,
           remark: dirModalRemark.trim(),
+          ...temperatureMetaPatch(),
           isNew: true,
         });
-        handleL2Click(dirModalL1, key);
-        message.success("二级分类已添加");
+        handleL1Click(dirModalL1);
+        message.success("明细项已添加");
       } else if (dirModalL2) {
         const key = makeCustomL3Key(label);
         const bucket = l3BucketKey(dirModalL1, dirModalL2);
@@ -518,6 +587,7 @@ function StatusCategoryPanelInner(
       saveStatusMeta(l2DirKey(dirModalL1, dirModalL2), {
         nameEn: dirModalNameEn.trim(),
         remark: dirModalRemark.trim(),
+        ...temperatureMetaPatch(),
       });
       message.success("二级分类名称已更新");
     } else {
@@ -650,17 +720,11 @@ function StatusCategoryPanelInner(
     const hasSelection = selectedL1 !== null;
     const isSub = dirFocus === "sub" && !!selectedL2;
     const isL3 = dirFocus === "l3" && !!selectedL3Key;
-    const addTitle = !selectedL1
-      ? "新建一级分类"
-      : !selectedL2 || dirFocus === "category"
-        ? "新建二级分类"
-        : "新建三级分类";
-    const deleteTitle = isL3
-      ? "确认删除该三级分类？需先清空其下 SKU 数据"
-      : isSub
-        ? "确认删除该二级分类？需先清空其下 SKU 数据"
-        : "确认删除该一级分类？需先清空其下所有 SKU 数据";
-    const editTitle = isL3 ? "编辑三级分类" : isSub ? "编辑二级分类" : "编辑一级分类";
+    const addTitle = !selectedL1 ? "新建一级分类" : "新建明细项";
+    const deleteTitle = selectedL1
+      ? "确认删除该一级分类？需先清空其下所有明细数据"
+      : "请先选择一级分类";
+    const editTitle = selectedL1 ? "编辑一级分类" : "编辑";
     return (
       <Space size={2} onClick={(e) => e.stopPropagation()}>
         <Button type="text" size="small" icon={<PlusOutlined />} title={addTitle} onClick={openAddDirectory} />
@@ -731,7 +795,7 @@ function StatusCategoryPanelInner(
 
   function renderL1Node(node: StatusTreeNode) {
     const isSelected = selectedL1 === node.l1Key && !selectedL2 && !selectedL3Key && dirFocus === "category";
-    const isExpanded = expandedL1 === node.l1Key;
+    const itemCount = subsForL1(node.l1Key).length;
     return (
       <div key={node.key} className="unit-tree-group">
         <div
@@ -746,21 +810,8 @@ function StatusCategoryPanelInner(
               handleL1Click(node.l1Key);
             }}
           />
-          <span className="unit-tree-category-label">{treeNodeLabel(node.label, node.count)}</span>
-          <Button
-            type="text"
-            size="small"
-            className="unit-tree-toggle"
-            icon={isExpanded ? <UpOutlined /> : <DownOutlined />}
-            title={isExpanded ? "收起" : "展开"}
-            onClick={(e) => toggleExpandL1(node.l1Key, e)}
-          />
+          <span className="unit-tree-category-label">{treeNodeLabel(node.label, itemCount)}</span>
         </div>
-        {isExpanded && (
-          <div className="unit-tree-subs">
-            {node.children.map((l2) => renderL2Node(node.l1Key, l2))}
-          </div>
-        )}
       </div>
     );
   }
@@ -812,12 +863,11 @@ function StatusCategoryPanelInner(
         cancelText="取消"
       >
         <Form layout="vertical" style={{ marginTop: 8 }}>
-          {dirModalMode === "add" && (
+          {dirModalMode === "add" && !selectedL1 && (
             <Form.Item label="分类级别" required>
               <Radio.Group value={dirModalAddLevel} onChange={(e) => onAddLevelChange(e.target.value)}>
                 <Radio value="top">一级分类</Radio>
                 <Radio value="sub">二级分类</Radio>
-                <Radio value="l3">三级分类</Radio>
               </Radio.Group>
             </Form.Item>
           )}
@@ -861,6 +911,57 @@ function StatusCategoryPanelInner(
           <Form.Item label="状态编码" required>
             <Input value={dirModalCode} readOnly placeholder="保存后不可修改" />
           </Form.Item>
+          {isTemperatureCategory(dirModalL1 || selectedL1 || "") && (
+            <>
+              <Form.Item label="温藏类型" required>
+                <Select
+                  value={dirModalStorageType || undefined}
+                  placeholder="选择温藏类型"
+                  options={STORAGE_TYPE_OPTIONS.map((v) => ({ value: v, label: v }))}
+                  onChange={(v) => {
+                    setDirModalStorageType(v);
+                    if (!dirModalLabel.trim()) {
+                      setDirModalLabel(
+                        buildTemperatureDisplayName(v, dirModalTempMin, dirModalTempMax),
+                      );
+                    }
+                  }}
+                />
+              </Form.Item>
+              <Space style={{ display: "flex", width: "100%" }} align="start">
+                <Form.Item label="最低温度(℃)" style={{ flex: 1 }}>
+                  <InputNumber
+                    style={{ width: "100%" }}
+                    value={dirModalTempMin}
+                    onChange={(v) => {
+                      const min = v ?? undefined;
+                      setDirModalTempMin(min);
+                      if (dirModalStorageType) {
+                        setDirModalLabel(
+                          buildTemperatureDisplayName(dirModalStorageType, min, dirModalTempMax),
+                        );
+                      }
+                    }}
+                  />
+                </Form.Item>
+                <Form.Item label="最高温度(℃)" style={{ flex: 1 }}>
+                  <InputNumber
+                    style={{ width: "100%" }}
+                    value={dirModalTempMax}
+                    onChange={(v) => {
+                      const max = v ?? undefined;
+                      setDirModalTempMax(max);
+                      if (dirModalStorageType) {
+                        setDirModalLabel(
+                          buildTemperatureDisplayName(dirModalStorageType, dirModalTempMin, max),
+                        );
+                      }
+                    }}
+                  />
+                </Form.Item>
+              </Space>
+            </>
+          )}
           <Form.Item label="中文品名" required>
             <Input
               value={dirModalLabel}
@@ -876,9 +977,6 @@ function StatusCategoryPanelInner(
               }
               onPressEnter={saveDirectoryModal}
             />
-          </Form.Item>
-          <Form.Item label="英文品名">
-            <Input value={dirModalNameEn} onChange={(e) => setDirModalNameEn(e.target.value)} />
           </Form.Item>
           <Form.Item label="备注">
             <Input value={dirModalRemark} onChange={(e) => setDirModalRemark(e.target.value)} />

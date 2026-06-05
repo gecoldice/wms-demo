@@ -7,3 +7,4 @@ export { default as ProductCategoryPage } from "./ProductCategoryPage";
 export { default as BrandCategoryPage } from "./BrandCategoryPage";
 export { default as StatusCategoryPage } from "./StatusCategoryPage";
 export { default as UnitConfigPage } from "./UnitConfigPage";
+export { default as BarcodeRulePage } from "./BarcodeRulePage";

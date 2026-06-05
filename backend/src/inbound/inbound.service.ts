@@ -12,6 +12,8 @@ import {
   InventoryService,
 } from '../inventory/inventory.service.interface';
 import { GoodsStatusValidator } from '../inventory/goods-status.validator';
+import { WorkflowService } from '../workflow/workflow.service';
+import { resolveWorkflowCode } from '../workflow/workflow-exception.mapper';
 import {
   DEFAULT_RECEIVE_GOODS_STATUS,
   InboundOrderStatus,
@@ -56,6 +58,7 @@ export class InboundService {
     @Inject(INVENTORY_SERVICE)
     private readonly inventory: InventoryService,
     private readonly goodsStatus: GoodsStatusValidator,
+    private readonly workflow: WorkflowService,
   ) {}
 
   async listAsn(ownerId?: string) {
@@ -747,6 +750,11 @@ export class InboundService {
     const ex = await this.prisma.wmsException.findUnique({ where: { id } });
     if (!ex) throw new NotFoundException('异常记录不存在');
 
+    const wf = await this.workflow.getInstanceByBusiness('WMS_EXCEPTION', id);
+    if (wf.data && ['PENDING', 'IN_APPROVAL'].includes(wf.data.status)) {
+      throw new BadRequestException('该异常正在审批中，请通过审批待办处理');
+    }
+
     const updated = await this.prisma.wmsException.update({
       where: { id },
       data: {
@@ -940,7 +948,7 @@ export class InboundService {
   private async createExceptionRecord(
     dto: CreateExceptionDto | Omit<CreateExceptionDto, 'operatorId'> & { operatorId?: string },
   ) {
-    return this.prisma.wmsException.create({
+    const row = await this.prisma.wmsException.create({
       data: {
         ownerId: dto.ownerId,
         refType: dto.refType,
@@ -955,6 +963,28 @@ export class InboundService {
         handleStatus: ExceptionHandleStatus.OPEN,
       },
     });
+
+    const wfCode = resolveWorkflowCode(dto.exceptionType);
+    if (wfCode) {
+      await this.workflow.startInstance({
+        workflowCode: wfCode,
+        businessType: 'WMS_EXCEPTION',
+        businessId: row.id,
+        creatorId: dto.operatorId,
+        context: {
+          exceptionType: dto.exceptionType,
+          refNo: dto.refNo,
+          ownerMaterialNo: dto.ownerMaterialNo,
+        },
+      });
+      await this.prisma.wmsException.update({
+        where: { id: row.id },
+        data: { handleStatus: ExceptionHandleStatus.PENDING_APPROVAL },
+      });
+      row.handleStatus = ExceptionHandleStatus.PENDING_APPROVAL;
+    }
+
+    return row;
   }
 
   private async getOrderOrThrow(id: string) {

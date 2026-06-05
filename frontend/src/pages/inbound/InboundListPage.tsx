@@ -7,6 +7,7 @@ import {
   Form,
   Input,
   InputNumber,
+  Drawer,
   Modal,
   Row,
   Select,
@@ -35,6 +36,7 @@ import {
   type InboundOrder,
   type WmsException,
 } from './api';
+import { MaterialLinesTab } from '../procurement';
 
 const STATUS_COLOR: Record<string, string> = {
   DRAFT: 'default',
@@ -78,6 +80,7 @@ export default function InboundListPage() {
   const [asnModal, setAsnModal] = useState(false);
   const [orderModal, setOrderModal] = useState(false);
   const [asnForm] = Form.useForm();
+  const [materialOrder, setMaterialOrder] = useState<InboundOrder | null>(null);
   const [orderForm] = Form.useForm();
 
   const load = useCallback(async (oid?: string) => {
@@ -216,9 +219,10 @@ export default function InboundListPage() {
     },
     {
       title: '操作',
-      width: 240,
+      width: 300,
       render: (_: unknown, r: InboundOrder) => (
         <Space size={4} wrap>
+          <Button size="small" onClick={() => setMaterialOrder(r)}>材料需求</Button>
           {r.status === 'DRAFT' && (
             <>
               <SubmitButton title="发布" onClick={() => orderAction(r.id, 'publish')} />
@@ -536,6 +540,18 @@ export default function InboundListPage() {
           </Form.List>
         </Form>
       </Modal>
+
+      <Drawer
+        title={materialOrder ? `材料需求 — ${materialOrder.orderNo}` : '材料需求'}
+        open={!!materialOrder}
+        onClose={() => setMaterialOrder(null)}
+        width={720}
+        destroyOnClose
+      >
+        {materialOrder && (
+          <MaterialLinesTab refType="INBOUND_ORDER" refId={materialOrder.id} />
+        )}
+      </Drawer>
     </Card>
   );
 }

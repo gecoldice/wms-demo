@@ -6,6 +6,7 @@ import {
 import { loadStatusCategoryMeta } from "./category-entry-meta";
 import {
   DEFAULT_STATUS_CATEGORIES,
+  TEMPERATURE_L1_KEY,
   initStatusCategoryCodes,
   l2DirKey,
   l3BucketKey,
@@ -23,16 +24,45 @@ import {
 } from "./status-category-constants";
 import { getDirCodeFromMap } from "./status-code-resolver";
 import { loadCodeMap } from "./master-code";
+import { resolveTemperatureSpec } from "./status-temperature";
 
-export type StatusDetailRow = CategoryDetailRow;
+export interface StatusDetailRow extends CategoryDetailRow {
+  storageType?: string;
+  tempMin?: number;
+  tempMax?: number;
+}
 
 export const STATUS_DETAIL_COLUMNS = [
   { title: "状态编码", dataIndex: "categoryCode", width: 100, ellipsis: true },
   ...CATEGORY_DETAIL_COLUMNS.slice(1),
 ];
 
+export const TEMPERATURE_DETAIL_COLUMNS = [
+  { title: "状态编码", dataIndex: "categoryCode", width: 100, ellipsis: true },
+  { title: "温藏类型", dataIndex: "storageType", width: 100, ellipsis: true },
+  { title: "最低温度(℃)", dataIndex: "tempMin", width: 110, ellipsis: true },
+  { title: "最高温度(℃)", dataIndex: "tempMax", width: 110, ellipsis: true },
+  { title: "中文品名", dataIndex: "nameCn", width: 140, ellipsis: true },
+  ...CATEGORY_DETAIL_COLUMNS.slice(3),
+];
+
+function enrichTemperatureRow(row: StatusDetailRow, metaMap: Record<string, import("./category-entry-meta").CategoryEntryMeta>): StatusDetailRow {
+  if (row.level !== 2 || !row.dirKey.startsWith(`${TEMPERATURE_L1_KEY}:`)) {
+    return row;
+  }
+  const meta = metaMap[row.dirKey];
+  const spec = resolveTemperatureSpec(row.dirKey, row.nameCn, meta);
+  return {
+    ...row,
+    storageType: spec.storageType,
+    tempMin: spec.tempMin,
+    tempMax: spec.tempMax,
+  };
+}
+
 export function buildStatusCategoryDetailRowsFromStorage(): StatusDetailRow[] {
   const statusCodes = initStatusCategoryCodes(loadCustomL1(), loadCustomL2(), loadCustomL3());
+  const metaMap = loadStatusCategoryMeta();
   const customL1 = loadCustomL1();
   const customL2 = loadCustomL2();
   const customL3 = loadCustomL3();
@@ -85,6 +115,8 @@ export function buildStatusCategoryDetailRowsFromStorage(): StatusDetailRow[] {
     getCode: (k) => statusCodes[k] ?? loadCodeMap(STATUS_CATEGORY_CODES_KEY)[k] ?? getDirCodeFromMap(k),
     l2DirKey,
     l3DirKey,
-    metaMap: loadStatusCategoryMeta(),
-  }).map((row) => ({ ...row, rowKey: `status:${row.dirKey}`, catalog: "product" as const }));
+    metaMap,
+  })
+    .map((row) => ({ ...row, rowKey: `status:${row.dirKey}`, catalog: "product" as const }))
+    .map((row) => enrichTemperatureRow(row, metaMap));
 }
