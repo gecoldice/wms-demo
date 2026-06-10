@@ -25,6 +25,7 @@ import {
   ImportButton,
   TemplateButton,
 } from "../../components/ActionIconButtons";
+import { downloadExcelTemplate, readSpreadsheetRows } from "../../utils/excel-template";
 import { useTableRowSelection } from "../../hooks/useTableRowSelection";
 import { useUiTheme } from "../../UiThemeProvider";
 import { opts, useSkuMasterOptions } from "./sku-master-config";
@@ -207,30 +208,23 @@ export default function BarcodeRulePage() {
       "系统自动生成",
       "",
     ];
-    const blob = new Blob(
-      ["\uFEFF" + [header.join(","), sample.map((c) => `"${c}"`).join(",")].join("\n")],
-      { type: "text/csv;charset=utf-8" },
+    downloadExcelTemplate(
+      "barcode_rule_template.xlsx",
+      "条码规则导入模板",
+      [header, sample],
+      [12, 12, 16, 16, 16, 10, 8, 8, 12, 14, 16],
     );
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = "barcode_rule_template.csv";
-    a.click();
   }
 
   async function importFromFile(file: File) {
-    const text = (await file.text()).replace(/^\uFEFF/, "");
-    const rows = text.split(/\r?\n/).filter(Boolean);
+    const rows = await readSpreadsheetRows(file);
     if (rows.length < 2) {
       message.error("文件无有效数据");
       return;
     }
     const all = loadBarcodeRules();
     let added = 0;
-    for (const line of rows.slice(1)) {
-      const cols =
-        line.match(/("([^"]|"")*"|[^,]+)/g)?.map((c) =>
-          c.replace(/^"|"$/g, "").replace(/""/g, '"').trim(),
-        ) ?? [];
+    for (const cols of rows.slice(1)) {
       const [catLabel, , ruleName, barcodeType, encodingRule, symbology, prefix, suffix, serialDigits, generationMode, remark] = cols;
       if (!ruleName?.trim()) continue;
       const category =
@@ -289,7 +283,7 @@ export default function BarcodeRulePage() {
   }
 
   const importProps: UploadProps = {
-    accept: ".csv,.txt",
+    accept: ".xlsx,.xls",
     showUploadList: false,
     beforeUpload: async (file) => {
       await importFromFile(file);

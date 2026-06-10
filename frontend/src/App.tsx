@@ -2,6 +2,8 @@ import { Layout, Spin } from "antd";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import PageShell from "./components/PageShell";
 import ResizableSider from "./components/ResizableSider";
+import TabBar from "./components/TabBar";
+import { TabBarProvider } from "./components/TabBarContext";
 import { collectLeaves, implementedPaths, navTree } from "./navRoutes";
 import LoginPage from "./pages/auth/LoginPage";
 import { useAuth } from "./auth/AuthContext";
@@ -20,6 +22,7 @@ import {
   InventoryQueryPage,
   InventoryAdjustPage,
   TransactionsPage,
+  TitleTransferPage,
 } from "./pages/inventory";
 import { InboundListPage, ReceivePage } from "./pages/inbound";
 import {
@@ -83,11 +86,13 @@ export default function App() {
   }
 
   return (
-    <Layout style={{ height: "100vh", overflow: "hidden" }}>
-      <ResizableSider selectedKey={location.pathname} />
-      <Layout style={{ flex: 1, minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column" }}>
-        <Content className="app-content" style={{ background: "#E8E2F0" }}>
-          <Routes>
+    <TabBarProvider>
+      <Layout style={{ height: "100vh", overflow: "hidden" }}>
+        <ResizableSider selectedKey={location.pathname} />
+        <Layout style={{ flex: 1, minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column" }}>
+          <TabBar />
+          <Content className="app-content" style={{ background: "#E8E2F0", flex: 1, overflow: "auto" }}>
+            <Routes>
             <Route element={<PageShell />}>
               <Route path="/" element={<Navigate to="/master/skus" replace />} />
               <Route path="/sales/customers" element={<CustomerMaintenancePage />} />
@@ -114,6 +119,7 @@ export default function App() {
               <Route path="/master/config/barcode-rules" element={<BarcodeRulePage />} />
               <Route path="/inventory/query" element={<InventoryQueryPage />} />
               <Route path="/inventory/adjust" element={<InventoryAdjustPage />} />
+              <Route path="/inventory/title-transfer" element={<TitleTransferPage />} />
               <Route path="/inventory/transactions" element={<TransactionsPage />} />
               <Route path="/inbound" element={<InboundListPage />} />
               <Route path="/inbound/:id/receive" element={<ReceivePage />} />
@@ -139,5 +145,6 @@ export default function App() {
         </Content>
       </Layout>
     </Layout>
+    </TabBarProvider>
   );
 }

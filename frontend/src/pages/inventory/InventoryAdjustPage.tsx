@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Card, Form, Input, InputNumber, Select, message } from "antd";
 import { useSearchParams } from "react-router-dom";
 import { ConfirmButton } from "../../components/ActionIconButtons";
+import RelatedDataSelect, { ENTITY_SELECT } from "../../components/RelatedDataSelect";
 import { masterApi, type Owner } from "../master/api";
 import { inventoryApi } from "./api";
 
@@ -61,12 +62,7 @@ export default function InventoryAdjustPage() {
           label="货主"
           rules={[{ required: true }]}
         >
-          <Select
-            options={owners.map((o) => ({
-              value: o.id,
-              label: `${o.code} ${o.name}`,
-            }))}
-          />
+          <RelatedDataSelect items={owners} config={ENTITY_SELECT.owner} />
         </Form.Item>
         <Form.Item
           name="inventoryId"

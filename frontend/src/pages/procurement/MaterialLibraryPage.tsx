@@ -5,6 +5,7 @@ import {
 import { PlusOutlined, ReloadOutlined, SaveOutlined } from '@ant-design/icons';
 import ResizableSplit from '../../components/ResizableSplit';
 import FlexTableHost from '../../components/FlexTableHost';
+import RelatedDataSelect, { ENTITY_SELECT } from '../../components/RelatedDataSelect';
 import { masterApi, type UnitDefinition, type Warehouse } from '../master/api';
 import { procurementApi, type MaterialCategory, type ProcurementMaterial, type SupplierProfile } from './api';
 
@@ -153,7 +154,7 @@ export default function MaterialLibraryPage() {
                 <Col span={12}><Form.Item name="spec" label="规格型号"><Input /></Form.Item></Col>
                 <Col span={8}>
                   <Form.Item name="unit" label="单位" rules={[{ required: true }]}>
-                    <Select showSearch options={units.map((u) => ({ value: u.unitCode, label: `${u.unitCode} ${u.nameCn}` }))} />
+                    <RelatedDataSelect items={units} config={ENTITY_SELECT.unit} />
                   </Form.Item>
                 </Col>
                 <Col span={8}>
@@ -164,13 +165,13 @@ export default function MaterialLibraryPage() {
                 <Col span={8}><Form.Item name="safetyStockQty" label="安全库存"><InputNumber min={0} style={{ width: '100%' }} /></Form.Item></Col>
                 <Col span={12}>
                   <Form.Item name="defaultSupplierId" label="默认供应商">
-                    <Select allowClear options={suppliers.map((s) => ({ value: s.id, label: `${s.code} ${s.name}` }))} />
+                    <RelatedDataSelect allowClear items={suppliers} config={ENTITY_SELECT.supplier} />
                   </Form.Item>
                 </Col>
                 <Col span={12}><Form.Item name="unitPrice" label="参考单价"><InputNumber min={0} precision={4} style={{ width: '100%' }} /></Form.Item></Col>
                 <Col span={12}>
                   <Form.Item name="warehouseId" label="默认仓库">
-                    <Select allowClear options={warehouses.map((w) => ({ value: w.id, label: w.name }))} />
+                    <RelatedDataSelect allowClear items={warehouses} config={ENTITY_SELECT.warehouse} />
                   </Form.Item>
                 </Col>
                 <Col span={12}><Form.Item name="isActive" label="启用" valuePropName="checked"><Switch /></Form.Item></Col>

@@ -26,6 +26,7 @@ import {
 } from "@ant-design/icons";
 import ResizableSplit from "../../components/ResizableSplit";
 import FlexTableHost from "../../components/FlexTableHost";
+import RelatedDataSelect, { ENTITY_SELECT } from "../../components/RelatedDataSelect";
 import { masterApi, type CustomerProfile, type Owner } from "../master/api";
 import {
   billingApi,
@@ -333,18 +334,18 @@ export default function AutoBillingPage() {
             <Card size="small" title="新建费用单" style={{ marginBottom: 12 }}>
               <Form form={form} layout="vertical" size="small">
                 <Form.Item name="ownerId" label="货主" rules={[{ required: true }]}>
-                  <Select
+                  <RelatedDataSelect
                     placeholder="选择货主"
-                    options={owners.map((o) => ({ value: o.id, label: `${o.code} ${o.name}` }))}
+                    items={owners}
+                    config={ENTITY_SELECT.owner}
                   />
                 </Form.Item>
                 <Form.Item name="customerId" label="客户">
-                  <Select
+                  <RelatedDataSelect
                     allowClear
-                    showSearch
                     placeholder="选择客户（可选）"
-                    optionFilterProp="label"
-                    options={customers.map((c) => ({ value: c.id, label: `${c.code} ${c.name}` }))}
+                    items={customers}
+                    config={ENTITY_SELECT.customer}
                   />
                 </Form.Item>
                 <Form.Item name="period" label="计费周期">

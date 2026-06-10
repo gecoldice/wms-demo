@@ -36,6 +36,7 @@ export class InboundOrderLineDto {
   @IsOptional() @IsBoolean() requiresQc?: boolean;
   @IsOptional() @IsDateString() productionDate?: string;
   @IsOptional() @IsDateString() expiryDate?: string;
+  @IsOptional() @IsArray() @IsString({ each: true }) serialNumbers?: string[];
 
   @Type(() => Number)
   @IsNumber()
@@ -52,12 +53,36 @@ export class CreateInboundOrderDto {
   @IsUUID()
   warehouseId!: string;
 
+  @IsOptional() @IsUUID() customerId?: string;
   @IsOptional() @IsString() purchaseOrderNo?: string;
   @IsOptional() @IsString() customerOrderNo?: string;
   @IsOptional() @IsString() deliveryNoteNo?: string;
   @IsOptional() @IsUUID() supplierId?: string;
   @IsOptional() @IsString() driverPhone?: string;
   @IsOptional() @IsString() driverName?: string;
+  @IsOptional() @IsString() licensePlate?: string;
+  @IsOptional() @IsDateString() expectedArrivalDate?: string;
+
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => InboundOrderLineDto)
+  lines!: InboundOrderLineDto[];
+}
+
+export class UpdateInboundOrderDto {
+  @IsOptional() @IsUUID() asnId?: string;
+
+  @IsUUID()
+  warehouseId!: string;
+
+  @IsOptional() @IsUUID() customerId?: string;
+  @IsOptional() @IsString() purchaseOrderNo?: string;
+  @IsOptional() @IsString() customerOrderNo?: string;
+  @IsOptional() @IsString() deliveryNoteNo?: string;
+  @IsOptional() @IsUUID() supplierId?: string;
+  @IsOptional() @IsString() driverPhone?: string;
+  @IsOptional() @IsString() driverName?: string;
+  @IsOptional() @IsString() licensePlate?: string;
   @IsOptional() @IsDateString() expectedArrivalDate?: string;
 
   @IsArray()
@@ -214,4 +239,5 @@ export class ScanReceiveDto {
 
   @IsOptional() @IsString() goodsStatusCode?: string;
   @IsOptional() @IsUUID() operatorId?: string;
+  @IsOptional() @IsBoolean() isPda?: boolean;
 }

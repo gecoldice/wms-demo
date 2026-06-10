@@ -62,6 +62,16 @@ export default function WorkflowTasksPage() {
             ),
           },
           { title: '节点', render: (_, r) => r.node.name },
+          {
+            title: '摘要',
+            ellipsis: true,
+            render: (_, r) => {
+              const ctx = r.instance.context as Record<string, unknown> | undefined;
+              if (ctx?.summary) return String(ctx.summary);
+              if (ctx?.batchNo) return `批次 ${ctx.batchNo}`;
+              return r.instance.businessType;
+            },
+          },
           { title: '业务类型', render: (_, r) => r.instance.businessType },
           {
             title: '状态',

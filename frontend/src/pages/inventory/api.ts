@@ -191,4 +191,38 @@ export const inventoryApi = {
       method: 'POST',
       body: JSON.stringify(body),
     }),
+
+  listTitleTransfers: (ownerId?: string) =>
+    request<{ data: TitleTransferRecord[] }>(
+      `/inventory/title-transfers${ownerId ? `?ownerId=${encodeURIComponent(ownerId)}` : ''}`,
+    ),
+
+  transferTitle: (body: {
+    inventoryId: string;
+    fromOwnerId: string;
+    toOwnerId: string;
+    customerId?: string;
+    qty: number;
+    remark?: string;
+  }) =>
+    request<{ data: TitleTransferRecord }>('/inventory/title-transfer', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
 };
+
+export interface TitleTransferRecord {
+  id: string;
+  transferNo: string;
+  inventoryId: string;
+  fromOwnerId: string;
+  toOwnerId: string;
+  customerId?: string;
+  qty: string;
+  batchNo?: string;
+  remark?: string;
+  createdAt: string;
+  fromOwner?: { id: string; code: string; name: string };
+  toOwner?: { id: string; code: string; name: string };
+  customer?: { id: string; code: string; name: string };
+}

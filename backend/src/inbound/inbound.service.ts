@@ -15,6 +15,11 @@ import { GoodsStatusValidator } from '../inventory/goods-status.validator';
 import { WorkflowService } from '../workflow/workflow.service';
 import { resolveWorkflowCode } from '../workflow/workflow-exception.mapper';
 import {
+  assertLocationAcceptsSku,
+  assertLocationUsable,
+} from '../master/location-rules';
+import { SkuPackService } from '../master/sku-pack.service';
+import {
   DEFAULT_RECEIVE_GOODS_STATUS,
   InboundOrderStatus,
   PUTAWAY_STORAGE_STATUSES,
@@ -34,6 +39,7 @@ import {
   ScanReceiveDto,
   StartReceiveDto,
   SubmitIqcDto,
+  UpdateInboundOrderDto,
 } from './dto/inbound.dto';
 import {
   ExceptionHandleStatus,
@@ -59,6 +65,7 @@ export class InboundService {
     private readonly inventory: InventoryService,
     private readonly goodsStatus: GoodsStatusValidator,
     private readonly workflow: WorkflowService,
+    private readonly skuPack: SkuPackService,
   ) {}
 
   async listAsn(ownerId?: string) {
@@ -104,6 +111,7 @@ export class InboundService {
         asn: { select: { asnNo: true } },
         lines: true,
         owner: { select: { code: true, name: true } },
+        customer: { select: { id: true, code: true, name: true } },
       },
       orderBy: { createdAt: 'desc' },
     });
@@ -167,18 +175,24 @@ export class InboundService {
       }
     }
 
+    if (dto.customerId) {
+      await this.assertCustomerSkus(dto.customerId, dto.lines.map((l) => l.skuId));
+    }
+
     const order = await this.prisma.inboundOrder.create({
       data: {
         ownerId: dto.ownerId,
         orderNo: genNo('IN'),
         asnId: dto.asnId,
         warehouseId: dto.warehouseId,
+        customerId: dto.customerId,
         purchaseOrderNo: dto.purchaseOrderNo,
         customerOrderNo: dto.customerOrderNo,
         deliveryNoteNo: dto.deliveryNoteNo?.trim(),
         supplierId: dto.supplierId,
         driverPhone: dto.driverPhone,
         driverName: dto.driverName,
+        licensePlate: dto.licensePlate,
         expectedArrivalDate: dto.expectedArrivalDate
           ? new Date(dto.expectedArrivalDate)
           : undefined,
@@ -192,14 +206,167 @@ export class InboundService {
             requiresQc: l.requiresQc ?? false,
             productionDate: l.productionDate ? new Date(l.productionDate) : undefined,
             expiryDate: l.expiryDate ? new Date(l.expiryDate) : undefined,
+            serialNumbers: l.serialNumbers?.length ? l.serialNumbers : undefined,
           })),
         },
       },
-      include: { lines: true, asn: true },
+      include: { lines: true, asn: true, customer: { select: { id: true, code: true, name: true } } },
     });
 
     await this.ensureIqcChecklist(order.id);
     return { data: order };
+  }
+
+  async updateOrder(id: string, dto: UpdateInboundOrderDto) {
+    const order = await this.getOrderOrThrow(id);
+    this.assertStatus(order, [InboundOrderStatus.DRAFT], '修改');
+
+    if (dto.deliveryNoteNo?.trim()) {
+      const dup = await this.prisma.inboundOrder.findFirst({
+        where: {
+          deliveryNoteNo: dto.deliveryNoteNo.trim(),
+          id: { not: id },
+          status: { notIn: ['CANCELLED'] },
+        },
+      });
+      if (dup) {
+        throw new BadRequestException(
+          `送货单号 ${dto.deliveryNoteNo} 已存在，DN 须唯一`,
+        );
+      }
+    }
+
+    if (!dto.lines?.length) {
+      throw new BadRequestException('入库单明细不能为空');
+    }
+
+    for (const line of dto.lines) {
+      const sku = await this.prisma.sku.findUnique({ where: { id: line.skuId } });
+      if (!sku || sku.ownerId !== order.ownerId) {
+        throw new BadRequestException(`SKU 与货主不匹配: ${line.ownerMaterialNo}`);
+      }
+      if (sku.materialNo !== line.ownerMaterialNo) {
+        throw new BadRequestException(
+          `货主物料号不匹配: 期望 ${sku.materialNo}, 收到 ${line.ownerMaterialNo}`,
+        );
+      }
+    }
+
+    if (dto.customerId) {
+      await this.assertCustomerSkus(dto.customerId, dto.lines.map((l) => l.skuId));
+    }
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      await tx.inboundOrderLine.deleteMany({ where: { inboundOrderId: id } });
+      return tx.inboundOrder.update({
+        where: { id },
+        data: {
+          asnId: dto.asnId,
+          warehouseId: dto.warehouseId,
+          customerId: dto.customerId ?? null,
+          purchaseOrderNo: dto.purchaseOrderNo,
+          customerOrderNo: dto.customerOrderNo,
+          deliveryNoteNo: dto.deliveryNoteNo?.trim(),
+          supplierId: dto.supplierId,
+          driverPhone: dto.driverPhone,
+          driverName: dto.driverName,
+          licensePlate: dto.licensePlate,
+          expectedArrivalDate: dto.expectedArrivalDate
+            ? new Date(dto.expectedArrivalDate)
+            : undefined,
+          version: { increment: 1 },
+          lines: {
+            create: dto.lines.map((l) => ({
+              skuId: l.skuId,
+              ownerMaterialNo: l.ownerMaterialNo,
+              batchNo: l.batchNo,
+              expectedQty: l.expectedQty,
+              requiresQc: l.requiresQc ?? false,
+              productionDate: l.productionDate ? new Date(l.productionDate) : undefined,
+              expiryDate: l.expiryDate ? new Date(l.expiryDate) : undefined,
+              serialNumbers: l.serialNumbers?.length ? l.serialNumbers : undefined,
+            })),
+          },
+        },
+        include: {
+          lines: true,
+          asn: true,
+          customer: { select: { id: true, code: true, name: true } },
+        },
+      });
+    });
+
+    await this.ensureIqcChecklist(updated.id);
+    return { data: updated };
+  }
+
+  async deleteOrder(id: string) {
+    const order = await this.getOrderOrThrow(id);
+    this.assertStatus(order, [InboundOrderStatus.DRAFT], '删除');
+
+    const receiveCount = await this.prisma.receiveLine.count({
+      where: { inboundOrderId: id },
+    });
+    if (receiveCount > 0) {
+      throw new BadRequestException('已有收货记录，不能删除');
+    }
+
+    await this.prisma.inboundOrder.delete({ where: { id } });
+    return { data: { id, deleted: true } };
+  }
+
+  /** 待收货/收货中且无实收记录时，退回初始状态以便编辑 */
+  async revertToDraft(id: string) {
+    const order = await this.getOrderOrThrow(id);
+    this.assertStatus(
+      order,
+      [InboundOrderStatus.PENDING, InboundOrderStatus.RECEIVING],
+      '退回编辑',
+    );
+
+    const receiveCount = await this.prisma.receiveLine.count({
+      where: { inboundOrderId: id },
+    });
+    if (receiveCount > 0) {
+      throw new BadRequestException('已有收货记录，无法退回编辑');
+    }
+
+    const anyReceived = order.lines.some((l) => l.receivedQty.gt(new Prisma.Decimal(0)));
+    if (anyReceived) {
+      throw new BadRequestException('已有收货数量，无法退回编辑');
+    }
+
+    const updated = await this.prisma.inboundOrder.update({
+      where: { id },
+      data: {
+        status: InboundOrderStatus.DRAFT,
+        lockedBy: null,
+        lockedAt: null,
+        version: { increment: 1 },
+      },
+      include: {
+        lines: true,
+        asn: true,
+        customer: { select: { id: true, code: true, name: true } },
+      },
+    });
+    return { data: updated };
+  }
+
+  private async assertCustomerSkus(customerId: string, skuIds: string[]) {
+    const customer = await this.prisma.customer.findUnique({ where: { id: customerId } });
+    if (!customer?.isActive) {
+      throw new BadRequestException('客户不存在或已停用');
+    }
+    const links = await this.prisma.customerSku.findMany({
+      where: { customerId, skuId: { in: skuIds } },
+      select: { skuId: true },
+    });
+    const linked = new Set(links.map((l) => l.skuId));
+    const missing = skuIds.filter((id) => !linked.has(id));
+    if (missing.length > 0) {
+      throw new BadRequestException('所选 SKU 未关联该客户，请重新选择');
+    }
   }
 
   /** 发布入库单：进入待收货，推送司机预约提醒 */
@@ -433,9 +600,7 @@ export class InboundService {
         where: { id: lineDto.locationId },
         include: { zone: true },
       });
-      if (!location?.isActive) {
-        throw new BadRequestException('收货库位不存在或已停用');
-      }
+      this.validateLocationForInbound(location, sku);
 
       const { inventoryId, transactionId } = await this.inventory.increase(
         {
@@ -509,7 +674,10 @@ export class InboundService {
     for (const task of dto.tasks) {
       const receiveLine = await this.prisma.receiveLine.findUnique({
         where: { id: task.receiveLineId },
-        include: { putawayTasks: { where: { status: PutawayTaskStatus.PENDING } } },
+        include: {
+          putawayTasks: { where: { status: PutawayTaskStatus.PENDING } },
+          line: { include: { sku: true } },
+        },
       });
       if (!receiveLine || receiveLine.inboundOrderId !== orderId) {
         throw new BadRequestException('收货明细不存在或不属于该入库单');
@@ -539,9 +707,7 @@ export class InboundService {
         where: { id: task.toLocationId },
         include: { zone: true },
       });
-      if (!toLocation?.isActive) {
-        throw new BadRequestException('目标库位不存在或已停用');
-      }
+      this.validateLocationForInbound(toLocation, receiveLine.line.sku);
 
       if (task.goodsStatusCode) {
         await this.validatePutawayTargetStatus(
@@ -633,7 +799,7 @@ export class InboundService {
       where: { id: task.toLocationId },
       include: { zone: true },
     });
-    if (!toLocation) throw new BadRequestException('目标库位不存在');
+    this.validateLocationForInbound(toLocation, task.receiveLine.line.sku);
 
     const targetStatus =
       dto.goodsStatusCode ?? task.receiveLine.goodsStatusCode;
@@ -769,6 +935,7 @@ export class InboundService {
   }
 
   async listIqc(orderId: string) {
+    await this.ensureIqcChecklist(orderId);
     const rows = await this.prisma.iqcInspection.findMany({
       where: { inboundOrderId: orderId },
       include: {
@@ -822,7 +989,48 @@ export class InboundService {
     return { data: label };
   }
 
-  /** PDA 扫码收货：支持 SKU 条码、箱码、托盘码 */
+  /** 解析扫码条码：匹配明细行与包装单位（不执行收货） */
+  async resolveScanBarcode(orderId: string, barcode: string) {
+    const order = await this.prisma.inboundOrder.findUnique({
+      where: { id: orderId },
+      include: { lines: { include: { sku: true } } },
+    });
+    if (!order) throw new NotFoundException('入库单不存在');
+
+    const palletLabel = await this.prisma.palletLabel.findUnique({
+      where: { barcode },
+    });
+    if (palletLabel) {
+      if (palletLabel.inboundOrderId !== orderId) {
+        throw new BadRequestException('托盘码不属于当前入库单');
+      }
+      const line = order.lines.find((l) => l.id === palletLabel.lineId);
+      return {
+        data: {
+          lineId: palletLabel.lineId,
+          ownerMaterialNo: line?.ownerMaterialNo,
+          matchType: 'PALLET_LABEL' as const,
+          unitCode: 'PALLET',
+          eaRatio: 1,
+          qtyUnitLabel: '托',
+        },
+      };
+    }
+
+    const resolved = await this.matchScanBarcode(order, barcode);
+    return {
+      data: {
+        lineId: resolved.lineId,
+        ownerMaterialNo: resolved.ownerMaterialNo,
+        matchType: resolved.matchType,
+        unitCode: resolved.packUnit,
+        eaRatio: resolved.eaRatio,
+        qtyUnitLabel: resolved.packUnit === 'EA' ? 'EA' : resolved.packUnit,
+      },
+    };
+  }
+
+  /** PDA 扫码收货：支持 SKU 条码、wh_sku_pack 箱码/托码、系统托盘码 */
   async scanReceive(orderId: string, dto: ScanReceiveDto) {
     const order = await this.prisma.inboundOrder.findUnique({
       where: { id: orderId },
@@ -837,6 +1045,8 @@ export class InboundService {
     let lineId: string | undefined;
     let palletBarcode: string | undefined;
     let cartonNo: string | undefined;
+    let packUnit = 'EA';
+    let eaRatio = 1;
 
     const palletLabel = await this.prisma.palletLabel.findUnique({
       where: { barcode: dto.barcode },
@@ -847,6 +1057,7 @@ export class InboundService {
       }
       lineId = palletLabel.lineId;
       palletBarcode = dto.barcode;
+      packUnit = 'PALLET';
       if (palletLabel.usedAt) {
         await this.createExceptionRecord({
           ownerId: order.ownerId,
@@ -859,26 +1070,21 @@ export class InboundService {
         throw new BadRequestException('托盘码已使用，防重复收货');
       }
     } else {
-      const matchedLine = order.lines.find(
-        (l) =>
-          l.sku.barcode === dto.barcode ||
-          l.ownerMaterialNo === dto.barcode ||
-          l.sku.companyMaterialNo === dto.barcode,
-      );
-      if (!matchedLine) {
-        await this.createExceptionRecord({
-          ownerId: order.ownerId,
-          refType: 'INBOUND_ORDER',
-          refId: orderId,
-          refNo: order.orderNo,
-          exceptionType: ExceptionType.BARCODE_INVALID,
-          description: `条码 ${dto.barcode} 无法匹配入库明细`,
-        });
-        throw new BadRequestException('条码无法匹配入库单明细');
+      const resolved = await this.matchScanBarcode(order, dto.barcode);
+      lineId = resolved.lineId;
+      palletBarcode = resolved.palletBarcode;
+      cartonNo = resolved.cartonNo;
+      packUnit = resolved.packUnit;
+      eaRatio = resolved.eaRatio;
+    }
+
+    const eaQty = dto.qty * eaRatio;
+
+    const line = order.lines.find((l) => l.id === lineId);
+    if (line?.sku.serialManaged && dto.isPda) {
+      if (dto.qty !== 1 || eaQty !== 1) {
+        throw new BadRequestException('序列号管理 SKU 在 PDA 上须逐件扫描，每次数量必须为 1');
       }
-      lineId = matchedLine.id;
-      if (dto.barcode.startsWith('CTN')) cartonNo = dto.barcode;
-      else if (dto.barcode.startsWith('PLT')) palletBarcode = dto.barcode;
     }
 
     const result = await this.receive(orderId, {
@@ -886,7 +1092,7 @@ export class InboundService {
         {
           lineId: lineId!,
           locationId: dto.locationId,
-          qty: dto.qty,
+          qty: eaQty,
           idempotencyKey: dto.idempotencyKey,
           goodsStatusCode: dto.goodsStatusCode ?? 'GOOD',
           palletBarcode,
@@ -903,7 +1109,80 @@ export class InboundService {
       });
     }
 
-    return result;
+    return {
+      ...result,
+      packConversion: {
+        inputQty: dto.qty,
+        unitCode: packUnit,
+        eaRatio,
+        eaQty,
+      },
+    };
+  }
+
+  private async matchScanBarcode(
+    order: {
+      id: string;
+      ownerId: string;
+      orderNo: string;
+      lines: Array<{
+        id: string;
+        skuId: string;
+        ownerMaterialNo: string;
+        sku: { barcode: string; companyMaterialNo: string };
+      }>;
+    },
+    barcode: string,
+  ) {
+    const skuIds = order.lines.map((l) => l.skuId);
+    const packHit = await this.skuPack.findByBarcodeAmongSkus(skuIds, barcode);
+    if (packHit) {
+      const line = order.lines.find((l) => l.skuId === packHit.skuId);
+      if (!line) {
+        throw new BadRequestException('包装条码对应 SKU 不在本入库单');
+      }
+      const unitCode = packHit.unitCode.toUpperCase();
+      const eaRatio = Number(packHit.eaRatio);
+      return {
+        lineId: line.id,
+        ownerMaterialNo: line.ownerMaterialNo,
+        matchType: 'PACK_LEVEL' as const,
+        packUnit: unitCode,
+        eaRatio: eaRatio > 0 ? eaRatio : 1,
+        cartonNo:
+          unitCode === 'BOX' || packHit.level === 2 ? barcode : undefined,
+        palletBarcode:
+          unitCode === 'PALLET' || packHit.level >= 3 ? barcode : undefined,
+      };
+    }
+
+    const matchedLine = order.lines.find(
+      (l) =>
+        l.sku.barcode === barcode ||
+        l.ownerMaterialNo === barcode ||
+        l.sku.companyMaterialNo === barcode,
+    );
+    if (!matchedLine) {
+      await this.createExceptionRecord({
+        ownerId: order.ownerId,
+        refType: 'INBOUND_ORDER',
+        refId: order.id,
+        refNo: order.orderNo,
+        exceptionType: ExceptionType.BARCODE_INVALID,
+        description: `条码 ${barcode} 无法匹配入库明细`,
+      });
+      throw new BadRequestException('条码无法匹配入库单明细');
+    }
+
+    return {
+      lineId: matchedLine.id,
+      ownerMaterialNo: matchedLine.ownerMaterialNo,
+      matchType: 'SKU' as const,
+      packUnit: 'EA',
+      eaRatio: 1,
+      cartonNo: barcode.startsWith('CTN') ? barcode : undefined,
+      palletBarcode: barcode.startsWith('PLT') ? barcode : undefined,
+    };
   }
 
   private async ensureIqcChecklist(orderId: string) {
@@ -1052,6 +1331,21 @@ export class InboundService {
       where: { id: orderId },
       data: { status: InboundOrderStatus.COMPLETED, version: { increment: 1 } },
     });
+  }
+
+  private validateLocationForInbound(
+    location: { isActive: boolean; isLocked: boolean; remark?: string | null } | null,
+    sku: { isValuable?: boolean | null },
+  ): asserts location is { isActive: boolean; isLocked: boolean; remark?: string | null } {
+    if (!location) {
+      throw new BadRequestException('库位不存在');
+    }
+    try {
+      assertLocationUsable(location.isActive, location.isLocked);
+      assertLocationAcceptsSku(location.remark, { isValuable: sku.isValuable ?? false });
+    } catch (e) {
+      throw new BadRequestException(e instanceof Error ? e.message : '库位不可用');
+    }
   }
 
   private async validatePutawayTargetStatus(

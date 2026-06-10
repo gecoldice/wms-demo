@@ -23,7 +23,6 @@ import {
   PlusOutlined,
   ReloadOutlined,
   SaveOutlined,
-  SendOutlined,
 } from "@ant-design/icons";
 import type { UploadProps } from "antd";
 import AppCollapse from "../../components/AppCollapse";
@@ -35,11 +34,14 @@ import {
   ImportButton,
   QueryButton,
   ResetButton,
+  SubmitButton,
+  TemplateButton,
 } from "../../components/ActionIconButtons";
 import { useTableRowSelection } from "../../hooks/useTableRowSelection";
 import { useUiTheme } from "../../UiThemeProvider";
 import {
   masterApi,
+  type DictItem,
   type MsdsParseResult,
   type Owner,
   type Sku,
@@ -67,6 +69,11 @@ import {
   SKU_STATUS_LABELS,
   STORAGE_ZONES,
 } from "./sku-ghs-options";
+import { downloadSkuImportTemplateExcel } from "./sku-import";
+import { parseSkuImportFile } from "./sku-import-mapper";
+import { buildSkuApiBody, normalizeExpiryUnit } from "./sku-form-body";
+import { DEFAULT_PACK_LEVELS } from "./SkuPackLevelsSection";
+import RelatedDataSelect, { ENTITY_SELECT } from "../../components/RelatedDataSelect";
 import { skuListColumns } from "./sku-list-columns";
 import { opts, useSkuMasterOptions } from "./sku-master-config";
 import { normalizeGoodsStatusCode } from "./status-code-resolver";
@@ -157,6 +164,19 @@ function skuToForm(sku: Sku): Record<string, unknown> {
     storageType: sku.storageType ?? "常温",
     temperatureControlType: sku.temperatureControlType,
     shelfLifeDays: sku.shelfLifeDays,
+    packLevels: sku.packLevels?.length
+      ? sku.packLevels.map((p) => ({
+          level: p.level,
+          unitCode: p.unitCode,
+          eaRatio: Number(p.eaRatio),
+          barcode: p.barcode,
+          length: p.length != null ? Number(p.length) : undefined,
+          width: p.width != null ? Number(p.width) : undefined,
+          height: p.height != null ? Number(p.height) : undefined,
+          netWeight: p.netWeight != null ? Number(p.netWeight) : undefined,
+          grossWeight: p.grossWeight != null ? Number(p.grossWeight) : undefined,
+        }))
+      : undefined,
     extendedAttributes: {
       ...ext,
       qcScheme: qc
@@ -179,120 +199,12 @@ function skuToForm(sku: Sku): Record<string, unknown> {
   return form;
 }
 
-function buildDg(values: Record<string, unknown>) {
-  const dg: Record<string, unknown> = {};
-  for (const k of DG_FIELD_KEYS) {
-    if (values[k] !== undefined && values[k] !== "") dg[k] = values[k];
-  }
-  return Object.keys(dg).length ? dg : undefined;
-}
-
-function normTagValue(v: unknown): string | undefined {
-  if (Array.isArray(v)) return (v[0] as string) || undefined;
-  return typeof v === "string" && v.trim() ? v : undefined;
-}
-
-function buildBody(v: Record<string, unknown>) {
-  const ext = v.extendedAttributes as Record<string, unknown> | undefined;
-  const qc = ext?.qcScheme as Record<string, unknown> | undefined;
-  const extendedAttributes = {
-    ...(ext ?? {}),
-    widthUnit: v.widthUnit ?? v.lengthUnit,
-    heightUnit: v.heightUnit ?? v.lengthUnit,
-    qcScheme: qc
-      ? {
-          ...qc,
-          inspectionItems: Array.isArray(qc.inspectionItems)
-            ? (qc.inspectionItems as string[]).join("，")
-            : qc.inspectionItems,
-        }
-      : ext?.qcScheme,
-  };
-  return {
-    ownerId: v.ownerId,
-    materialNo: v.materialNo,
-    companyMaterialNo: (v.companyMaterialNo as string) || (v.materialNo as string),
-    mnemonicCode: v.mnemonicCode,
-    cargoCategory: v.cargoCategory,
-    barcode: v.barcode ?? v.materialNo,
-    nameCn: v.nameCn,
-    nameEn: v.nameEn,
-    subtitle: v.subtitle,
-    spec: v.spec,
-    brand: v.brand,
-    goodsStatus: normalizeGoodsStatusCode(v.goodsStatus as string) || undefined,
-    imageUrl: v.imageUrl,
-    categoryLevel1: normTagValue(v.categoryLevel1),
-    categoryLevel2: normTagValue(v.categoryLevel2),
-    categoryLevel3: normTagValue(v.categoryLevel3),
-    unit: v.unit ?? "件",
-    cargoTypeCode: v.cargoTypeCode ?? "G",
-    packagingTypeCode: v.packagingTypeCode,
-    isChemical: v.isChemical ?? false,
-    isDangerousGoods: v.isDangerousGoods,
-    skuStatus: v.skuStatus ?? "DRAFT",
-    batchManaged: v.batchManaged ?? false,
-    serialManaged: v.serialManaged ?? false,
-    fifoManaged: v.fifoManaged ?? false,
-    temperatureManaged: v.temperatureManaged ?? false,
-    tempMin: v.tempMin,
-    tempMax: v.tempMax,
-    tempUnit: v.tempUnit,
-    expiryManaged: v.expiryManaged ?? false,
-    expiryUnit: v.expiryUnit,
-    warningDays: v.warningDays,
-    safetyStock: v.safetyStock,
-    safetyStockUnit: v.safetyStockUnit,
-    pickPriority: v.pickPriority,
-    putawayPriority: v.putawayPriority,
-    forbiddenZones: v.forbiddenZones,
-    humidityMin: v.humidityMin,
-    humidityMax: v.humidityMax,
-    isFragile: v.isFragile,
-    isValuable: v.isValuable,
-    isColdChain: v.isColdChain,
-    stackingRequirement: v.stackingRequirement,
-    weightUnit: v.weightUnit,
-    volumeUnit: v.volumeUnit,
-    lengthUnit: v.lengthUnit,
-    baseWeight: v.baseWeight,
-    baseVolume: v.baseVolume,
-    length: v.length,
-    width: v.width,
-    height: v.height,
-    netWeight: v.netWeight,
-    grossWeight: v.grossWeight,
-    packagingSpec: v.packagingSpec,
-    cartonSpec: v.cartonSpec,
-    palletStandard: v.palletStandard,
-    dimensions: v.dimensions,
-    model: v.model,
-    style: v.style,
-    color: v.color,
-    material: v.material,
-    maxStock: v.maxStock,
-    minStock: v.minStock,
-    maxStockUnit: v.maxStockUnit,
-    minStockUnit: v.minStockUnit,
-    costPrice: v.costPrice,
-    salePrice: v.salePrice,
-    taxRate: v.taxRate,
-    costMethod: v.costMethod,
-    companyEntity: v.companyEntity,
-    remark: v.remark,
-    storageType: v.storageType,
-    temperatureControlType: v.temperatureControlType ?? v.storageType,
-    shelfLifeDays: v.shelfLifeDays,
-    extendedAttributes,
-    dgAttributes: buildDg(v),
-  };
-}
-
 export default function SkuPage() {
   const masterOptions = useSkuMasterOptions();
   const { colors } = useUiTheme();
   const [skus, setSkus] = useState<Sku[]>([]);
   const [owners, setOwners] = useState<Owner[]>([]);
+  const [packagingTypes, setPackagingTypes] = useState<DictItem[]>([]);
   const [editing, setEditing] = useState<Sku | null>(null);
   const [detailOpen, setDetailOpen] = useState(false);
   const [fullscreenOpen, setFullscreenOpen] = useState(false);
@@ -331,6 +243,7 @@ export default function SkuPage() {
 
   useEffect(() => {
     load();
+    masterApi.listDict("packaging-types").then((r) => setPackagingTypes(r.data)).catch(() => {});
   }, []);
 
   function runQuery() {
@@ -354,13 +267,13 @@ export default function SkuPage() {
       widthUnit: firstUnitValue(unitConfig.lengthUnits, "m"),
       heightUnit: firstUnitValue(unitConfig.lengthUnits, "m"),
       tempUnit: firstUnitValue(unitConfig.tempUnits, "°C"),
-      expiryUnit: firstUnitValue(unitConfig.timeUnits, "d"),
+      expiryUnit: "天",
       safetyStockUnit: firstUnitValue(unitConfig.stockUnits, "pcs"),
       maxStockUnit: firstUnitValue(unitConfig.stockUnits, "pcs"),
       extendedAttributes: {
         stockManaged: false,
         stackingManaged: false,
-        warningDaysUnit: firstUnitValue(unitConfig.timeUnits, "d"),
+        warningDaysUnit: "天",
       },
     };
   }
@@ -383,6 +296,7 @@ export default function SkuPage() {
       cargoTypeCode: "G",
       unit: "件",
       storageType: "常温",
+      packLevels: DEFAULT_PACK_LEVELS.map((p) => ({ ...p })),
       ...defaultUnitFields(),
     });
   }
@@ -396,18 +310,19 @@ export default function SkuPage() {
       "widthUnit",
       "heightUnit",
       "tempUnit",
-      "expiryUnit",
       "safetyStockUnit",
       "maxStockUnit",
       "minStockUnit",
-      "packagingTypeCode",
     ] as const;
     for (const key of unitFields) {
       if (values[key]) values[key] = resolveUnitValue(all, values[key] as string);
     }
+    if (values.expiryUnit) {
+      values.expiryUnit = normalizeExpiryUnit(values.expiryUnit) ?? "天";
+    }
     const ext = values.extendedAttributes as Record<string, unknown> | undefined;
     if (ext?.warningDaysUnit) {
-      ext.warningDaysUnit = resolveUnitValue(all, ext.warningDaysUnit as string);
+      ext.warningDaysUnit = normalizeExpiryUnit(ext.warningDaysUnit) ?? "天";
     }
     const pack = ext?.packagingConversions as Record<string, Record<string, unknown>> | undefined;
     if (pack) {
@@ -422,9 +337,19 @@ export default function SkuPage() {
     setEditing(sku);
     selectSingle(sku.id);
     setDetailOpen(true);
-    const formValues = skuToForm(sku);
-    normalizeSkuUnits(formValues);
-    form.setFieldsValue(formValues);
+    masterApi
+      .getSku(sku.id)
+      .then((res) => {
+        const formValues = skuToForm(res.data);
+        normalizeSkuUnits(formValues);
+        form.setFieldsValue(formValues);
+      })
+      .catch((e) => {
+        message.error(String(e));
+        const formValues = skuToForm(sku);
+        normalizeSkuUnits(formValues);
+        form.setFieldsValue(formValues);
+      });
   }
 
   function closeDetail() {
@@ -489,7 +414,7 @@ export default function SkuPage() {
 
   async function handleSave(submitStatus?: string) {
     const v = await form.validateFields();
-    const body = buildBody(v);
+    const body = buildSkuApiBody(v);
     if (submitStatus) body.skuStatus = submitStatus;
     try {
       if (editing) {
@@ -557,11 +482,10 @@ export default function SkuPage() {
       message.warning("无数据可导出");
       return;
     }
-    const header = ["货主物料号", "我司物料号", "中文品名", "英文品名", "助记码", "货物类别", "状态"];
+    const header = ["SKU No.", "中文品名", "英文品名", "助记码", "货物类别", "状态"];
     const lines = rows.map((s) =>
       [
         s.materialNo,
-        s.companyMaterialNo,
         s.nameCn,
         s.nameEn,
         s.mnemonicCode ?? "",
@@ -581,45 +505,36 @@ export default function SkuPage() {
   }
 
   const importProps: UploadProps = {
-    accept: ".csv",
+    accept: ".xlsx,.xls",
     showUploadList: false,
     beforeUpload: async (file) => {
-      const text = await file.text();
-      const lines = text.replace(/^\uFEFF/, "").split(/\r?\n/).filter(Boolean);
-      if (lines.length < 2) {
-        message.error("CSV 无有效数据");
+      if (!owners.length) {
+        message.error("请先创建客户档案");
         return false;
       }
-      const owner = owners[0];
-      if (!owner) {
-        message.error("请先创建货主");
+      const { bodies, errors } = await parseSkuImportFile(file, owners);
+      if (errors.length && !bodies.length) {
+        message.error(errors.slice(0, 3).join("；"));
         return false;
       }
       let ok = 0;
-      for (const line of lines.slice(1)) {
-        const cols =
-          line.match(/("([^"]|"")*"|[^,]+)/g)?.map((c) => c.replace(/^"|"$/g, "").replace(/""/g, '"')) ?? [];
-        if (cols.length < 4) continue;
+      const fail: string[] = [];
+      for (const body of bodies) {
         try {
-          await masterApi.createSku({
-            ownerId: owner.id,
-            materialNo: cols[0],
-            companyMaterialNo: cols[1] || cols[0],
-            nameCn: cols[2],
-            nameEn: cols[3],
-            barcode: cols[0],
-            unit: "件",
-            cargoTypeCode: "G",
-            mnemonicCode: cols[4],
-            cargoCategory: cols[5],
-          });
+          await masterApi.createSku(body);
           ok++;
-        } catch {
-          /* skip dup */
+        } catch (e) {
+          fail.push(`${body.materialNo}: ${String(e)}`);
         }
       }
+      if (errors.length) {
+        message.warning(`跳过 ${errors.length} 行：${errors.slice(0, 2).join("；")}`);
+      }
+      if (fail.length) {
+        message.warning(`失败 ${fail.length} 条：${fail.slice(0, 2).join("；")}`);
+      }
       message.success(`导入完成，成功 ${ok} 条`);
-      load();
+      if (ok) load();
       return false;
     },
   };
@@ -815,24 +730,14 @@ export default function SkuPage() {
   const materialSection = (
     <Row gutter={12}>
       <Col span={8}>
-        <SkuRequiredItem name="ownerId" label="货主">
-          <Select
-            showSearch
-            optionFilterProp="label"
-            disabled={!!editing}
-            options={owners.map((o) => ({ value: o.id, label: `${o.code} ${o.name}` }))}
-          />
+        <SkuRequiredItem name="ownerId" label="客户/货主">
+          <RelatedDataSelect items={owners} config={ENTITY_SELECT.owner} disabled={!!editing} />
         </SkuRequiredItem>
       </Col>
       <Col span={8}>
-        <SkuRequiredItem name="materialNo" label="货主物料号">
+        <SkuRequiredItem name="materialNo" label="SKU No.">
           <Input disabled={!!editing} onChange={onMaterialNoChange} />
         </SkuRequiredItem>
-      </Col>
-      <Col span={8}>
-        <Form.Item name="companyMaterialNo" label="我司物料号" tooltip="系统唯一，新建时默认等于货主物料号">
-          <Input disabled={!!editing} />
-        </Form.Item>
       </Col>
       <Col span={8}>
         <SkuRequiredItem name="nameCn" label="中文品名">
@@ -906,7 +811,15 @@ export default function SkuPage() {
       </Col>
       <Col span={8}>
         <SkuRequiredItem name="packagingTypeCode" label="包装类型">
-          <Select allowClear showSearch optionFilterProp="label" options={unitSelectOptions(unitConfig.packagingTypeUnits)} loading={unitConfig.loading} placeholder="选择包装类型" />
+          <RelatedDataSelect
+            items={packagingTypes}
+            config={{
+              ...ENTITY_SELECT.packagingType,
+              labelFn: (p) => p.nameCn ?? p.name ?? p.code,
+            }}
+            loading={!packagingTypes.length}
+            placeholder="选择包装类型"
+          />
         </SkuRequiredItem>
       </Col>
       <Col span={8}>
@@ -976,7 +889,7 @@ export default function SkuPage() {
         : []),
       { key: "inventory", label: "库存管控", children: <InventoryControlSection options={masterOptions} form={form} unitConfig={unitConfig} /> },
       { key: "warehouse", label: "作业管控", children: <OpsControlSection options={masterOptions} form={form} unitConfig={unitConfig} /> },
-      { key: "packaging", label: "包装规格", children: <PackagingSpecsFormSection options={masterOptions} form={form} unitConfig={unitConfig} /> },
+      { key: "packaging", label: "包装规格", children: <PackagingSpecsFormSection options={masterOptions} form={form} unitConfig={unitConfig} packagingTypes={packagingTypes} /> },
       { key: "finance", label: "计费属性", children: <BillingSection options={masterOptions} /> },
       { key: "qcScheme", label: "质检方案", children: <QcSchemeSection options={masterOptions} /> },
     ],
@@ -1004,6 +917,7 @@ export default function SkuPage() {
           <Upload {...importProps}>
             <ImportButton title="导入" />
           </Upload>
+          <TemplateButton title="下载导入模板" onClick={downloadSkuImportTemplateExcel} />
           <ExportButton title="导出" onClick={exportCsv} />
         </Space>
       </div>
@@ -1013,23 +927,17 @@ export default function SkuPage() {
           <Form form={queryForm} className="sku-query-fields" layout="vertical">
             <Row gutter={12} className="query-fields-row">
               <Col>
-                <Form.Item name="ownerId" label="货主">
-                  <Select
+                <Form.Item name="ownerId" label="客户/货主">
+                  <RelatedDataSelect
                     allowClear
-                    showSearch
-                    optionFilterProp="label"
                     size="small"
-                    options={owners.map((o) => ({ value: o.id, label: `${o.code} ${o.name}` }))}
+                    items={owners}
+                    config={ENTITY_SELECT.owner}
                   />
                 </Form.Item>
               </Col>
               <Col>
-                <Form.Item name="materialNo" label="货主物料号">
-                  <Input allowClear size="small" onPressEnter={runQuery} />
-                </Form.Item>
-              </Col>
-              <Col>
-                <Form.Item name="companyMaterialNo" label="我司物料号">
+                <Form.Item name="materialNo" label="SKU No.">
                   <Input allowClear size="small" onPressEnter={runQuery} />
                 </Form.Item>
               </Col>
@@ -1091,10 +999,7 @@ export default function SkuPage() {
               size="small"
               extra={
                 <Space size={2}>
-                  <Button
-                    type="text"
-                    size="small"
-                    icon={<SendOutlined />}
+                  <SubmitButton
                     title="提交"
                     disabled={submitDisabled}
                     onClick={handleListSubmit}
@@ -1183,9 +1088,7 @@ export default function SkuPage() {
                     </span>
                     <Space wrap size={8}>
                       <Button type="primary" size="small" icon={<SaveOutlined />} title="保存" onClick={() => handleSave()} />
-                      <Button size="small" onClick={() => handleSave("SUBMITTED")}>
-                        提交
-                      </Button>
+                      <SubmitButton title="提交" onClick={() => handleSave("SUBMITTED")} />
                       <Button
                         size="small"
                         icon={<ReloadOutlined />}
@@ -1196,13 +1099,6 @@ export default function SkuPage() {
                           else startCreate();
                         }}
                       />
-                      <Button
-                        size="small"
-                        disabled={!editing || editing.skuStatus === "DRAFT"}
-                        onClick={handleRevert}
-                      >
-                        退回
-                      </Button>
                       <Button
                         size="small"
                         icon={<FullscreenOutlined />}

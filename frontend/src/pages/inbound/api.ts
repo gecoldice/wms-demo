@@ -38,6 +38,9 @@ export interface InboundOrderLine {
   batchNo?: string;
   expectedQty: string;
   receivedQty: string;
+  productionDate?: string;
+  expiryDate?: string;
+  serialNumbers?: string[];
 }
 
 export interface InboundOrder {
@@ -46,15 +49,18 @@ export interface InboundOrder {
   orderNo: string;
   asnId?: string;
   warehouseId: string;
+  customerId?: string;
   purchaseOrderNo?: string;
   customerOrderNo?: string;
   deliveryNoteNo?: string;
   driverPhone?: string;
   driverName?: string;
+  licensePlate?: string;
   expectedArrivalDate?: string;
   notifySentAt?: string;
   status: string;
   asn?: { asnNo: string };
+  customer?: { id: string; code: string; name: string };
   owner?: { code: string; name: string; defaultGoodsStatus?: string };
   lines: InboundOrderLine[];
   receiveLines?: ReceiveLine[];
@@ -112,6 +118,35 @@ export interface PutawayTask {
   };
 }
 
+export interface InboundOrderLineInput {
+  skuId: string;
+  ownerMaterialNo: string;
+  batchNo?: string;
+  expectedQty: number;
+  requiresQc?: boolean;
+  productionDate?: string;
+  expiryDate?: string;
+  serialNumbers?: string[];
+}
+
+export interface CreateInboundOrderBody {
+  ownerId: string;
+  asnId?: string;
+  warehouseId: string;
+  customerId?: string;
+  purchaseOrderNo?: string;
+  customerOrderNo?: string;
+  deliveryNoteNo?: string;
+  supplierId?: string;
+  driverPhone?: string;
+  driverName?: string;
+  licensePlate?: string;
+  expectedArrivalDate?: string;
+  lines: InboundOrderLineInput[];
+}
+
+export type UpdateInboundOrderBody = Omit<CreateInboundOrderBody, 'ownerId'>;
+
 export const inboundApi = {
   listAsn: (ownerId?: string) =>
     request<{ data: InboundAsn[] }>(
@@ -138,30 +173,21 @@ export const inboundApi = {
   getOrder: (id: string) =>
     request<{ data: InboundOrder }>(`/inbound-orders/${id}`),
 
-  createOrder: (body: {
-    ownerId: string;
-    asnId?: string;
-    warehouseId: string;
-    purchaseOrderNo?: string;
-    customerOrderNo?: string;
-    deliveryNoteNo?: string;
-    supplierId?: string;
-    driverPhone?: string;
-    driverName?: string;
-    expectedArrivalDate?: string;
-    lines: Array<{
-      skuId: string;
-      ownerMaterialNo: string;
-      batchNo?: string;
-      expectedQty: number;
-      requiresQc?: boolean;
-      productionDate?: string;
-      expiryDate?: string;
-    }>;
-  }) =>
+  createOrder: (body: CreateInboundOrderBody) =>
     request<{ data: InboundOrder }>('/inbound-orders', {
       method: 'POST',
       body: JSON.stringify(body),
+    }),
+
+  updateOrder: (id: string, body: UpdateInboundOrderBody) =>
+    request<{ data: InboundOrder }>(`/inbound-orders/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(body),
+    }),
+
+  deleteOrder: (id: string) =>
+    request<{ data: { id: string; deleted: boolean } }>(`/inbound-orders/${id}`, {
+      method: 'DELETE',
     }),
 
   submit: (id: string) =>
@@ -181,6 +207,12 @@ export const inboundApi = {
 
   cancel: (id: string) =>
     request<{ data: InboundOrder }>(`/inbound-orders/${id}/cancel`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+    }),
+
+  revertToDraft: (id: string) =>
+    request<{ data: InboundOrder }>(`/inbound-orders/${id}/revert-draft`, {
       method: 'POST',
       body: JSON.stringify({}),
     }),
@@ -288,10 +320,33 @@ export const inboundApi = {
       qty: number;
       idempotencyKey: string;
       goodsStatusCode?: string;
+      isPda?: boolean;
     },
   ) =>
-    request<{ data: { results: unknown[]; order: InboundOrder } }>(
-      `/inbound-orders/${orderId}/scan-receive`,
-      { method: 'POST', body: JSON.stringify(body) },
+    request<{
+      data: { results: unknown[]; order: InboundOrder };
+      packConversion?: {
+        inputQty: number;
+        unitCode: string;
+        eaRatio: number;
+        eaQty: number;
+      };
+    }>(`/inbound-orders/${orderId}/scan-receive`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  resolveScanBarcode: (orderId: string, barcode: string) =>
+    request<{
+      data: {
+        lineId: string;
+        ownerMaterialNo?: string;
+        matchType: 'SKU' | 'PACK_LEVEL' | 'PALLET_LABEL';
+        unitCode: string;
+        eaRatio: number;
+        qtyUnitLabel: string;
+      };
+    }>(
+      `/inbound-orders/${orderId}/resolve-barcode?barcode=${encodeURIComponent(barcode)}`,
     ),
 };

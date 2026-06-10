@@ -5,9 +5,9 @@ import { SKU_STATUS_LABELS } from "./sku-ghs-options";
 import { resolveStatusLabel } from "./status-code-resolver";
 
 export function ownerDisplay(sku: Sku, owners: Owner[]) {
-  if (sku.owner) return `${sku.owner.code} ${sku.owner.name}`;
+  if (sku.owner?.name) return sku.owner.name;
   const o = owners.find((x) => x.id === sku.ownerId);
-  return o ? `${o.code} ${o.name}` : "—";
+  return o?.name ?? "—";
 }
 
 export function specDisplay(sku: Sku) {
@@ -22,14 +22,14 @@ export function categoryPathDisplay(sku: Sku) {
 export function skuListColumns(owners: Owner[]): ColumnsType<Sku> {
   return [
     {
-      title: "货主",
+      title: "客户/货主",
       width: 120,
       ellipsis: true,
       align: "center",
       render: (_, r) => ownerDisplay(r, owners),
     },
     {
-      title: "货主物料号",
+      title: "SKU No.",
       dataIndex: "materialNo",
       width: 120,
       ellipsis: true,
@@ -84,14 +84,14 @@ export function brandCategorySkuColumns(owners: Owner[]): ColumnsType<Sku> {
 export function productCategorySkuColumns(owners: Owner[]): ColumnsType<Sku> {
   return [
     {
-      title: "货主",
+      title: "客户/货主",
       width: 120,
       ellipsis: true,
       align: "center",
       render: (_, r) => ownerDisplay(r, owners),
     },
     {
-      title: "货主物料号",
+      title: "SKU No.",
       dataIndex: "materialNo",
       width: 120,
       ellipsis: true,

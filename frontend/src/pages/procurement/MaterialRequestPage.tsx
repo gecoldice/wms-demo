@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Button, Card, Form, InputNumber, Modal, Select, Space, Table, Tag, message } from 'antd';
 import { MailOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons';
+import RelatedDataSelect, { ENTITY_SELECT } from '../../components/RelatedDataSelect';
 import { masterApi } from '../master/api';
 import { procurementApi, type MaterialPurchaseRequest, type ProcurementMaterial, type SupplierProfile } from './api';
 
@@ -105,10 +106,10 @@ export default function MaterialRequestPage() {
       <Modal title="手工创建物料需求单" open={modalOpen} onOk={handleCreate} onCancel={() => setModalOpen(false)}>
         <Form form={form} layout="vertical">
           <Form.Item name="materialId" label="物料" rules={[{ required: true }]}>
-            <Select showSearch options={materials.map((m) => ({ value: m.id, label: `${m.code} ${m.name}` }))} />
+            <RelatedDataSelect items={materials} config={ENTITY_SELECT.material} />
           </Form.Item>
           <Form.Item name="supplierId" label="供应商">
-            <Select allowClear options={suppliers.map((s) => ({ value: s.id, label: `${s.code} ${s.name}` }))} />
+            <RelatedDataSelect allowClear items={suppliers} config={ENTITY_SELECT.supplier} />
           </Form.Item>
           <Form.Item name="shortageQty" label="需求数量" rules={[{ required: true }]}>
             <InputNumber min={0} style={{ width: '100%' }} />

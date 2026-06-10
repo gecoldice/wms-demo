@@ -136,7 +136,7 @@ export default function CustomerMaintenancePage() {
       } else {
         const res = await masterApi.createCustomerProfile(values);
         setSelectedId(res.data.id);
-        message.success("客户档案已保存");
+        message.success("客户档案已保存，已同步创建货主档案，可在 SKU 页面选用");
       }
       load();
     } catch (e) {

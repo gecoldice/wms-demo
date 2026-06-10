@@ -7,11 +7,7 @@ import { AuthUserContext } from './auth.types';
 import { PrismaService } from '../prisma/prisma.module';
 import { RequirePermissions } from './require-permissions.decorator';
 import { PermissionsGuard } from './permissions.guard';
-
-class LoginDto {
-  username!: string;
-  password!: string;
-}
+import { LoginDto } from './auth.dto';
 
 @Controller('auth')
 export class AuthController {

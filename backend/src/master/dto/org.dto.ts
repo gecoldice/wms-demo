@@ -118,6 +118,7 @@ export class CreateLocationDto {
   @IsOptional() @IsNumber() maxVolumeCbm?: number;
   @IsOptional() @IsBoolean() isActive?: boolean;
   @IsOptional() @IsBoolean() isLocked?: boolean;
+  @IsOptional() @IsString() @MaxLength(256) remark?: string;
 }
 
 export class BulkCreateLocationsDto {
@@ -134,6 +135,7 @@ export class UpdateLocationDto {
   @IsOptional() @IsNumber() maxVolumeCbm?: number;
   @IsOptional() @IsBoolean() isActive?: boolean;
   @IsOptional() @IsBoolean() isLocked?: boolean;
+  @IsOptional() @IsString() @MaxLength(256) remark?: string;
 }
 
 export class OrgTreeQueryDto {

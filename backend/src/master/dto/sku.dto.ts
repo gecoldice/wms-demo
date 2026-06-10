@@ -38,7 +38,33 @@ export class SkuPackagingSpecDto {
   @IsOptional() @IsString() @MaxLength(64) sealingReq?: string;
   @IsOptional() @IsString() @MaxLength(64) stackingStd?: string;
   @IsOptional() @IsNumber() packQty?: number;
+  @IsOptional() @IsString() @MaxLength(128) barcode?: string;
   @IsOptional() @IsString() @MaxLength(16) status?: string;
+}
+
+export class SkuPackLevelDto {
+  @IsInt() level!: number;
+  @IsString() @MaxLength(16) unitCode!: string;
+  @IsNumber() eaRatio!: number;
+  @IsOptional() @IsString() @MaxLength(128) barcode?: string;
+  @IsOptional() @IsNumber() length?: number;
+  @IsOptional() @IsNumber() width?: number;
+  @IsOptional() @IsNumber() height?: number;
+  @IsOptional() @IsNumber() netWeight?: number;
+  @IsOptional() @IsNumber() grossWeight?: number;
+}
+
+export class SkuPackagingConversionLevelDto {
+  @IsOptional() @IsNumber() ratio?: number;
+  @IsOptional() @IsString() fromUnit?: string;
+  @IsOptional() @IsNumber() toQty?: number;
+  @IsOptional() @IsString() toUnit?: string;
+}
+
+export class SkuPackagingConversionsDto {
+  @IsOptional() @ValidateNested() @Type(() => SkuPackagingConversionLevelDto) level1?: SkuPackagingConversionLevelDto;
+  @IsOptional() @ValidateNested() @Type(() => SkuPackagingConversionLevelDto) level2?: SkuPackagingConversionLevelDto;
+  @IsOptional() @ValidateNested() @Type(() => SkuPackagingConversionLevelDto) level3?: SkuPackagingConversionLevelDto;
 }
 
 export class SkuBatchAttributeDto {
@@ -88,6 +114,15 @@ export class SkuExtendedAttributesDto {
   @IsOptional() @IsArray() @ValidateNested({ each: true }) @Type(() => SkuBatchAttributeDto) batchAttributes?: SkuBatchAttributeDto[];
   @IsOptional() @ValidateNested() @Type(() => SkuBarcodeRuleDto) barcodeRule?: SkuBarcodeRuleDto;
   @IsOptional() @ValidateNested() @Type(() => SkuQcSchemeDto) qcScheme?: SkuQcSchemeDto;
+  @IsOptional() @ValidateNested() @Type(() => SkuPackagingConversionsDto) packagingConversions?: SkuPackagingConversionsDto;
+  @IsOptional() @IsBoolean() stockManaged?: boolean;
+  @IsOptional() @IsBoolean() stackingManaged?: boolean;
+  @IsOptional() @IsInt() stackingLayers?: number;
+  @IsOptional() @IsString() stackingRemark?: string;
+  @IsOptional() @IsString() @MaxLength(16) warningDaysUnit?: string;
+  @IsOptional() @IsNumber() diameter?: number;
+  @IsOptional() @IsString() widthUnit?: string;
+  @IsOptional() @IsString() heightUnit?: string;
 }
 
 export class SkuDgAttributesDto {
@@ -193,6 +228,7 @@ export class SkuBaseFieldsDto {
   @IsOptional() @IsBoolean() isDangerousGoods?: boolean;
   @IsOptional() @IsIn(['DRAFT', 'SUBMITTED', 'APPROVED']) skuStatus?: string;
   @IsOptional() @IsBoolean() batchManaged?: boolean;
+  @IsOptional() @IsBoolean() serialManaged?: boolean;
   @IsOptional() @IsBoolean() fifoManaged?: boolean;
   @IsOptional() @IsBoolean() temperatureManaged?: boolean;
   @IsOptional() @IsNumber() tempMin?: number;
@@ -232,6 +268,7 @@ export class CreateSkuDto extends SkuBaseFieldsDto {
   @IsOptional() @IsString() @MaxLength(32) packagingTypeCode?: string;
   @IsOptional() @ValidateNested() @Type(() => SkuDgAttributesDto) dgAttributes?: SkuDgAttributesDto;
   @IsOptional() @ValidateNested() @Type(() => SkuExtendedAttributesDto) extendedAttributes?: SkuExtendedAttributesDto;
+  @IsOptional() @IsArray() @ValidateNested({ each: true }) @Type(() => SkuPackLevelDto) packLevels?: SkuPackLevelDto[];
 }
 
 export class UpdateSkuDto extends SkuBaseFieldsDto {
@@ -244,6 +281,7 @@ export class UpdateSkuDto extends SkuBaseFieldsDto {
   @IsOptional() @IsString() @MaxLength(32) packagingTypeCode?: string;
   @IsOptional() @ValidateNested() @Type(() => SkuDgAttributesDto) dgAttributes?: SkuDgAttributesDto;
   @IsOptional() @ValidateNested() @Type(() => SkuExtendedAttributesDto) extendedAttributes?: SkuExtendedAttributesDto;
+  @IsOptional() @IsArray() @ValidateNested({ each: true }) @Type(() => SkuPackLevelDto) packLevels?: SkuPackLevelDto[];
 }
 
 export class SkuQueryDto {
@@ -258,4 +296,5 @@ export class SkuQueryDto {
   @IsOptional() @IsIn(['DRAFT', 'SUBMITTED', 'APPROVED']) skuStatus?: string;
   @IsOptional() @IsString() brand?: string;
   @IsOptional() @IsString() goodsStatus?: string;
+  @IsOptional() @IsUUID() customerId?: string;
 }

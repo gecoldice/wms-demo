@@ -13,6 +13,14 @@ import {
   message,
 } from 'antd';
 import { Link, useSearchParams } from 'react-router-dom';
+import InboundIqcPanel from '../../components/InboundIqcPanel';
+import InboundScanReceiveHint from '../../components/InboundScanReceiveHint';
+import {
+  formatScanReceiveSuccess,
+  scanReceiveEaPreview,
+  scanReceiveQtyLabel,
+  useScanBarcodeResolve,
+} from '../../components/inbound-scan-receive';
 import { masterApi, type Location } from '../master/api';
 import { inboundApi, type InboundOrder } from '../inbound/api';
 
@@ -22,10 +30,13 @@ export default function PdaReceivePage() {
   const [orders, setOrders] = useState<InboundOrder[]>([]);
   const [order, setOrder] = useState<InboundOrder | null>(null);
   const [locations, setLocations] = useState<Location[]>([]);
-  const [ownerId, setOwnerId] = useState<string>();
   const [loading, setLoading] = useState(false);
   const [form] = Form.useForm();
   const [lastLabel, setLastLabel] = useState<string>();
+  const [hasPendingIqc, setHasPendingIqc] = useState(false);
+  const scanQty = Form.useWatch('qty', form) as number | undefined;
+  const scanBarcode = Form.useWatch('barcode', form) as string | undefined;
+  const barcodeResolve = useScanBarcodeResolve(order?.id, scanBarcode);
 
   const loadOrder = useCallback(async (id: string) => {
     try {
@@ -45,10 +56,6 @@ export default function PdaReceivePage() {
     masterApi.listOwners().then((r) => {
       const first = r.data[0]?.id;
       if (first) {
-        setOwnerId(first);
-        inboundApi.listOrders(first, 'PENDING,RECEIVING').catch(() =>
-          inboundApi.listOrders(first).then((o) => setOrders(o.data)),
-        );
         inboundApi.listOrders(first).then((o) => {
           const active = o.data.filter((x) =>
             ['PENDING', 'RECEIVING'].includes(x.status),
@@ -63,6 +70,12 @@ export default function PdaReceivePage() {
   useEffect(() => {
     if (orderIdParam) loadOrder(orderIdParam);
   }, [orderIdParam, loadOrder]);
+
+  useEffect(() => {
+    if (barcodeResolve?.lineId) {
+      form.setFieldValue('lineId', barcodeResolve.lineId);
+    }
+  }, [barcodeResolve, form]);
 
   async function printLabel() {
     if (!order) return;
@@ -83,19 +96,27 @@ export default function PdaReceivePage() {
   async function scanReceive() {
     if (!order) return;
     const v = await form.validateFields();
+    const line = order.lines.find((l) => l.id === v.lineId);
+    const skuDetail = line ? await masterApi.getSku(line.skuId).catch(() => null) : null;
+    if (skuDetail?.data.serialManaged && v.qty !== 1) {
+      message.warning('序列号管理 SKU 须逐件扫描，数量已固定为 1');
+      form.setFieldValue('qty', 1);
+      return;
+    }
     setLoading(true);
     try {
       const idempotencyKey = `pda-${order.id}-${v.barcode}-${Date.now()}`;
-      await inboundApi.scanReceive(order.id, {
+      const res = await inboundApi.scanReceive(order.id, {
         barcode: v.barcode,
         locationId: v.locationId,
-        qty: v.qty,
+        qty: skuDetail?.data.serialManaged ? 1 : v.qty,
         idempotencyKey,
         goodsStatusCode: 'GOOD',
+        isPda: true,
       });
-      message.success('扫码收货成功（货物状态：良好）');
+      message.success(formatScanReceiveSuccess(res.packConversion));
       await loadOrder(order.id);
-      form.setFieldsValue({ barcode: undefined, qty: undefined });
+      form.setFieldsValue({ barcode: undefined, qty: 1 });
     } catch (e) {
       message.error(String(e));
     } finally {
@@ -106,6 +127,8 @@ export default function PdaReceivePage() {
   const stagingLocations = locations.filter((l) =>
     l.code.includes('RCV') || l.code.includes('STG') || l.code.includes('暂收'),
   );
+
+  const eaPreview = scanReceiveEaPreview(barcodeResolve, scanQty);
 
   return (
     <Card
@@ -137,6 +160,13 @@ export default function PdaReceivePage() {
             PO: {order.purchaseOrderNo ?? '-'} · DN: {order.deliveryNoteNo ?? '-'}
           </Typography.Paragraph>
 
+          <InboundIqcPanel
+            orderId={order.id}
+            compact
+            onUpdated={() => loadOrder(order.id)}
+            onPendingChange={setHasPendingIqc}
+          />
+
           <Form form={form} layout="vertical">
             <Form.Item name="lineId" label="明细行（无条码时打印托盘码）">
               <Select
@@ -160,11 +190,15 @@ export default function PdaReceivePage() {
 
             <Form.Item
               name="barcode"
-              label="扫描条码（货物条码/箱码/托盘码）"
+              label="扫描条码（EA / 箱码 / 托盘码）"
               rules={[{ required: true }]}
+              extra="支持 wh_sku_pack 箱条码；按箱扫时数量填箱数"
             >
               <Input placeholder="扫描或输入条码" autoFocus />
             </Form.Item>
+
+            <InboundScanReceiveHint resolve={barcodeResolve} />
+
             <Form.Item
               name="locationId"
               label="收货库位"
@@ -180,14 +214,26 @@ export default function PdaReceivePage() {
             </Form.Item>
             <Form.Item
               name="qty"
-              label="收货数量"
+              label={scanReceiveQtyLabel(barcodeResolve)}
               rules={[{ required: true }]}
               initialValue={1}
+              extra={
+                eaPreview != null && barcodeResolve?.unitCode !== 'EA'
+                  ? `折合 ${eaPreview} EA 入库`
+                  : undefined
+              }
             >
               <InputNumber min={0.000001} style={{ width: '100%' }} />
             </Form.Item>
-            <Button type="primary" loading={loading} onClick={scanReceive} block size="large">
-              确认收货
+            <Button
+              type="primary"
+              loading={loading}
+              disabled={hasPendingIqc}
+              onClick={scanReceive}
+              block
+              size="large"
+            >
+              {hasPendingIqc ? '请先完成 IQC 质检' : '确认收货'}
             </Button>
           </Form>
 
@@ -199,7 +245,7 @@ export default function PdaReceivePage() {
             pagination={false}
             columns={[
               { title: '库位', dataIndex: 'locationId', ellipsis: true },
-              { title: '数量', dataIndex: 'qty' },
+              { title: '数量(EA)', dataIndex: 'qty' },
               { title: '托盘码', dataIndex: 'palletBarcode' },
               { title: '箱码', dataIndex: 'cartonNo' },
               {

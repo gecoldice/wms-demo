@@ -75,6 +75,13 @@ export function warehouseDetailColumns(level: WarehouseNavLevel) {
   if (level === "location") {
     return [
       { title: "库位编码", dataIndex: "code", width: 160, ellipsis: true },
+      { title: "库位", dataIndex: "locationShort", width: 140, ellipsis: true },
+      {
+        title: "状态",
+        dataIndex: "locationStatus",
+        width: 80,
+        ellipsis: true,
+      },
       { title: "备注", dataIndex: "remark", width: 120, ellipsis: true },
       { title: "创建人", dataIndex: "createdBy", width: 90, ellipsis: true },
       { title: "创建人ID", dataIndex: "createdById", width: 100, ellipsis: true },

@@ -1,25 +1,45 @@
 import * as XLSX from "xlsx";
+import { downloadExcelTemplate } from "../../utils/excel-template";
+import { buildFullLocationCode, normalizeCompactLocationCode } from "./warehouse-location-utils";
 
-export const LOCATION_IMPORT_HEADERS = ["库位编码"] as const;
+export const LOCATION_IMPORT_HEADERS = ["库位"] as const;
 
 export function buildLocationImportTemplateRows(): string[][] {
   return [
     [...LOCATION_IMPORT_HEADERS],
-    ["SH-LG-1A-01-01-01"],
-    ["SH-LG-1A-01-01-02"],
+    ["1A010101"],
+    ["1A010102"],
   ];
 }
 
 export function downloadLocationImportTemplateExcel() {
-  const rows = buildLocationImportTemplateRows();
-  const ws = XLSX.utils.aoa_to_sheet(rows);
-  ws["!cols"] = [{ wch: 28 }];
-  const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, "库位导入模板");
-  XLSX.writeFile(wb, "location_import_template.xlsx");
+  downloadExcelTemplate(
+    "location_import_template.xlsx",
+    "库位导入模板",
+    buildLocationImportTemplateRows(),
+    [16],
+  );
 }
 
-export async function parseLocationImportCodes(file: File): Promise<string[]> {
+export function normalizeImportLocationCodes(
+  rawCodes: string[],
+  ctx?: { regionCode?: string; warehouseCode?: string },
+): string[] {
+  return [...new Set(
+    rawCodes.map((raw) => {
+      const normalized = normalizeCompactLocationCode(raw);
+      if (ctx?.regionCode && ctx?.warehouseCode) {
+        return buildFullLocationCode(ctx.regionCode, ctx.warehouseCode, normalized);
+      }
+      return normalized;
+    }),
+  )].filter(Boolean);
+}
+
+export async function parseLocationImportCodes(
+  file: File,
+  ctx?: { regionCode?: string; warehouseCode?: string },
+): Promise<string[]> {
   const name = file.name.toLowerCase();
   let rows: string[][] = [];
   if (name.endsWith(".xlsx") || name.endsWith(".xls")) {
@@ -45,5 +65,5 @@ export async function parseLocationImportCodes(file: File): Promise<string[]> {
     const code = (rows[i][0] ?? "").trim();
     if (code) codes.push(code);
   }
-  return [...new Set(codes)];
+  return normalizeImportLocationCodes(codes, ctx);
 }

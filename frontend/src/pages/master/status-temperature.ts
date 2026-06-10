@@ -109,3 +109,54 @@ export function loadTemperatureStorageOptions(): { value: string; label: string 
 export function isTemperatureCategory(l1Key: string): boolean {
   return l1Key === TEMPERATURE_L1_KEY;
 }
+
+/** 加载状态分类中全部温藏规格（含温度区间） */
+export function loadAllTemperatureSpecs(): TemperatureSpec[] {
+  const meta = loadStatusCategoryMeta();
+  const customL2 = loadCustomL2();
+  const hiddenL2 = loadHiddenL2();
+  const l2o = loadL2LabelOverrides();
+  const builtin = DEFAULT_STATUS_CATEGORIES.find((c) => c.key === TEMPERATURE_L1_KEY)?.children ?? [];
+  const custom = customL2[TEMPERATURE_L1_KEY] ?? [];
+  const subs = [
+    ...builtin.filter((s) => !hiddenL2.has(l2DirKey(TEMPERATURE_L1_KEY, s.key))),
+    ...custom.filter((s) => !hiddenL2.has(l2DirKey(TEMPERATURE_L1_KEY, s.key))),
+  ];
+  return subs.map((s) => {
+    const label = l2o[l2DirKey(TEMPERATURE_L1_KEY, s.key)] ?? s.label;
+    const dirKey = l2DirKey(TEMPERATURE_L1_KEY, s.key);
+    return resolveTemperatureSpec(dirKey, label, meta[dirKey]);
+  });
+}
+
+function rangeContains(spec: TemperatureSpec, min?: number, max?: number): boolean {
+  if (min == null && max == null) return false;
+  const lo = min ?? max!;
+  const hi = max ?? min!;
+  const specLo = spec.tempMin ?? -Infinity;
+  const specHi = spec.tempMax ?? Infinity;
+  return lo >= specLo && hi <= specHi;
+}
+
+/** 根据 SKU 填写的温度上下限，匹配配置中的温藏类型 */
+export function matchStorageTypeFromRange(tempMin?: number, tempMax?: number): string | undefined {
+  if (tempMin == null && tempMax == null) return undefined;
+  const specs = loadAllTemperatureSpecs();
+  const exact = specs.find((s) => rangeContains(s, tempMin, tempMax));
+  if (exact) return exact.storageType;
+  const lo = tempMin ?? tempMax!;
+  const hi = tempMax ?? tempMin!;
+  const center = (lo + hi) / 2;
+  let best: { spec: TemperatureSpec; dist: number } | undefined;
+  for (const spec of specs) {
+    if (spec.tempMin == null && spec.tempMax == null) continue;
+    const specLo = spec.tempMin ?? spec.tempMax!;
+    const specHi = spec.tempMax ?? spec.tempMin!;
+    const specCenter = (specLo + specHi) / 2;
+    const dist = Math.abs(center - specCenter);
+    if (center >= specLo - 5 && center <= specHi + 5) {
+      if (!best || dist < best.dist) best = { spec, dist };
+    }
+  }
+  return best?.spec.storageType;
+}

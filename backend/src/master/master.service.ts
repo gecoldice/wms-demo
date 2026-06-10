@@ -36,6 +36,7 @@ import {
   UpdateSupplierProfileDto,
 } from './dto/supplier-profile.dto';
 import { CompanyLookupService } from './company-lookup.service';
+import { SkuPackService } from './sku-pack.service';
 import { CreateSkuDto, SkuDgAttributesDto, SkuQueryDto, UpdateSkuDto } from './dto/sku.dto';
 import {
   CreateUnitDefinitionDto,
@@ -119,6 +120,7 @@ export class MasterService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly companyLookup: CompanyLookupService,
+    private readonly skuPack: SkuPackService,
   ) {}
 
   // ---------- Region ----------
@@ -141,11 +143,93 @@ export class MasterService {
 
   async deleteRegion(id: string) {
     await this.findRegion(id);
-    const whCount = await this.prisma.warehouse.count({ where: { regionId: id } });
-    if (whCount > 0) {
-      throw new BadRequestException('大区下存在仓库，无法删除');
+    const warehouses = await this.prisma.warehouse.findMany({ where: { regionId: id } });
+    for (const wh of warehouses) {
+      await this.purgeEmptyWarehouseStructure(wh.id, wh.name);
+    }
+    const remaining = await this.prisma.warehouse.count({ where: { regionId: id } });
+    if (remaining > 0) {
+      throw new BadRequestException('大区下仍存在无法自动清理的仓库，请先手动删除');
     }
     return this.prisma.region.delete({ where: { id } });
+  }
+
+  /** 递归清理空壳仓间/库区，若仍有库位/泊位/库存则抛错 */
+  private async purgeEmptyWarehouseStructure(warehouseId: string, warehouseName: string) {
+    const compartments = await this.prisma.compartment.findMany({ where: { warehouseId } });
+    for (const c of compartments) {
+      await this.purgeEmptyCompartmentStructure(c.id, `${warehouseName}/${c.name}`);
+    }
+    await this.purgeWarehouseDependencies(warehouseId, warehouseName);
+    const compLeft = await this.prisma.compartment.count({ where: { warehouseId } });
+    if (compLeft === 0) {
+      try {
+        await this.prisma.warehouse.delete({ where: { id: warehouseId } });
+      } catch (e) {
+        if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2003') {
+          throw new BadRequestException(
+            `仓库「${warehouseName}」仍有关联业务数据，无法删除（${e.meta?.field_name ?? '外键约束'}）`,
+          );
+        }
+        throw e;
+      }
+    }
+  }
+
+  /** 清理仓库上的预约、泊位、权限范围等主数据关联 */
+  private async purgeWarehouseDependencies(warehouseId: string, warehouseName: string) {
+    const invCount = await this.prisma.inventory.count({ where: { warehouseId } });
+    if (invCount > 0) {
+      throw new BadRequestException(`仓库「${warehouseName}」存在 ${invCount} 条库存记录，无法删除`);
+    }
+
+    const matInvCount = await this.prisma.materialInventory.count({ where: { warehouseId } });
+    if (matInvCount > 0) {
+      throw new BadRequestException(`仓库「${warehouseName}」存在物料库存，无法删除`);
+    }
+
+    const receiptCount = await this.prisma.materialReceipt.count({ where: { warehouseId } });
+    if (receiptCount > 0) {
+      throw new BadRequestException(
+        `仓库「${warehouseName}」存在 ${receiptCount} 条物料收货单，无法删除`,
+      );
+    }
+
+    const appointments = await this.prisma.driverAppointment.findMany({
+      where: { warehouseId },
+      select: { id: true },
+    });
+    if (appointments.length > 0) {
+      const apptIds = appointments.map((a) => a.id);
+      await this.prisma.inboundOrder.updateMany({
+        where: { appointmentId: { in: apptIds } },
+        data: { appointmentId: null },
+      });
+      await this.prisma.outboundOrder.updateMany({
+        where: { appointmentId: { in: apptIds } },
+        data: { appointmentId: null },
+      });
+      await this.prisma.driverAppointment.deleteMany({ where: { warehouseId } });
+    }
+
+    await this.prisma.dockBerth.deleteMany({ where: { warehouseId } });
+    await this.prisma.roleDataScope.deleteMany({ where: { warehouseId } });
+    await this.prisma.procurementMaterial.updateMany({
+      where: { warehouseId },
+      data: { warehouseId: null, locationId: null },
+    });
+  }
+
+  private async purgeEmptyCompartmentStructure(compartmentId: string, label: string) {
+    const zones = await this.prisma.zone.findMany({ where: { compartmentId } });
+    for (const z of zones) {
+      const locCount = await this.prisma.location.count({ where: { zoneId: z.id } });
+      if (locCount > 0) {
+        throw new BadRequestException(`「${label}」库区「${z.zoneType}」仍存在 ${locCount} 个库位，请先删除库位`);
+      }
+      await this.prisma.zone.delete({ where: { id: z.id } });
+    }
+    await this.prisma.compartment.delete({ where: { id: compartmentId } });
   }
 
   private async findRegion(id: string) {
@@ -184,12 +268,13 @@ export class MasterService {
   }
 
   async deleteWarehouse(id: string) {
-    await this.findWarehouse(id);
-    const compCount = await this.prisma.compartment.count({ where: { warehouseId: id } });
-    if (compCount > 0) {
-      throw new BadRequestException('仓库下存在仓间，无法删除');
+    const wh = await this.findWarehouse(id);
+    await this.purgeEmptyWarehouseStructure(wh.id, wh.name);
+    const still = await this.prisma.warehouse.findUnique({ where: { id } });
+    if (still) {
+      throw new BadRequestException(`仓库「${wh.name}」下仍存在仓间或关联数据，无法删除`);
     }
-    return this.prisma.warehouse.delete({ where: { id } });
+    return wh;
   }
 
   private async findWarehouse(id: string) {
@@ -241,12 +326,10 @@ export class MasterService {
   }
 
   async deleteCompartment(id: string) {
-    await this.findCompartment(id);
-    const zoneCount = await this.prisma.zone.count({ where: { compartmentId: id } });
-    if (zoneCount > 0) {
-      throw new BadRequestException('仓间下存在库区，无法删除');
-    }
-    return this.prisma.compartment.delete({ where: { id } });
+    const comp = await this.findCompartment(id);
+    const wh = comp.warehouse;
+    await this.purgeEmptyCompartmentStructure(comp.id, `${wh.name}/${comp.name}`);
+    return comp;
   }
 
   private async findCompartment(id: string) {
@@ -313,7 +396,7 @@ export class MasterService {
     await this.findZone(id);
     const locCount = await this.prisma.location.count({ where: { zoneId: id } });
     if (locCount > 0) {
-      throw new BadRequestException('库区下存在库位，无法删除');
+      throw new BadRequestException(`库区下存在 ${locCount} 个库位，请先删除下属库位后再删除库区`);
     }
     return this.prisma.zone.delete({ where: { id } });
   }
@@ -384,7 +467,8 @@ export class MasterService {
         maxVolumeCbm: dto.maxVolumeCbm,
         isActive: dto.isActive ?? true,
         isLocked: dto.isLocked ?? false,
-      },
+        remark: dto.remark,
+      } as Prisma.LocationUncheckedCreateInput,
       include: { zone: true, compartment: true },
     });
   }
@@ -739,24 +823,53 @@ export class MasterService {
   }
 
   async createCustomerProfile(dto: CreateCustomerProfileDto) {
-    const ownerId = dto.ownerId ?? (await this.defaultOwnerId());
-    const code = dto.code?.trim() || (await this.generateCustomerCode(ownerId));
-    const existing = await this.prisma.customer.findUnique({
-      where: { ownerId_code: { ownerId, code } },
-    });
-    if (existing) throw new BadRequestException(`客户编码 ${code} 已存在`);
+    return this.prisma.$transaction(async (tx) => {
+      let ownerId = dto.ownerId;
+      let code = dto.code?.trim();
 
-    return this.prisma.customer.create({
-      data: this.buildCustomerCreateData({ ...dto, ownerId, code }),
+      if (!ownerId) {
+        code = code || (await this.generateCustomerOwnerCode(tx));
+        const dupOwner = await tx.owner.findUnique({ where: { code } });
+        if (dupOwner) {
+          throw new BadRequestException(`客户编码 ${code} 已在货主档案中使用`);
+        }
+        const owner = await tx.owner.create({
+          data: {
+            code,
+            name: dto.name.trim(),
+            defaultGoodsStatus: 'PENDING_QC',
+            isActive: dto.isActive ?? true,
+          },
+        });
+        ownerId = owner.id;
+      } else {
+        code = code || (await this.generateCustomerCode(ownerId, tx));
+      }
+
+      const existing = await tx.customer.findUnique({
+        where: { ownerId_code: { ownerId, code } },
+      });
+      if (existing) throw new BadRequestException(`客户编码 ${code} 已存在`);
+
+      return tx.customer.create({
+        data: this.buildCustomerCreateData({ ...dto, ownerId, code }),
+      });
     });
   }
 
   async updateCustomerProfile(id: string, dto: UpdateCustomerProfileDto) {
-    await this.findCustomer(id);
-    return this.prisma.customer.update({
+    const customer = await this.findCustomer(id);
+    const updated = await this.prisma.customer.update({
       where: { id },
       data: this.buildCustomerUpdateData(dto),
     });
+    if (dto.name !== undefined) {
+      await this.prisma.owner.update({
+        where: { id: customer.ownerId },
+        data: { name: dto.name.trim() },
+      });
+    }
+    return updated;
   }
 
   async deleteCustomer(id: string) {
@@ -767,13 +880,25 @@ export class MasterService {
   private async defaultOwnerId() {
     const owner = await this.prisma.owner.findFirst({ orderBy: { code: 'asc' } });
     if (!owner) {
-      throw new BadRequestException('系统中尚无货主，请先在基础数据中创建货主');
+      throw new BadRequestException('系统中尚无客户/货主，请先在客户档案中创建客户');
     }
     return owner.id;
   }
 
-  private async generateCustomerCode(ownerId: string) {
-    const count = await this.prisma.customer.count({ where: { ownerId } });
+  private async generateCustomerOwnerCode(tx: Prisma.TransactionClient = this.prisma) {
+    const count = await tx.owner.count();
+    let n = count + 1;
+    while (n < 10000) {
+      const code = `C${String(n).padStart(4, '0')}`;
+      const exists = await tx.owner.findUnique({ where: { code } });
+      if (!exists) return code;
+      n++;
+    }
+    throw new BadRequestException('无法生成客户编码，请手动指定');
+  }
+
+  private async generateCustomerCode(ownerId: string, tx: Prisma.TransactionClient = this.prisma) {
+    const count = await tx.customer.count({ where: { ownerId } });
     return `C${String(count + 1).padStart(4, '0')}`;
   }
 
@@ -884,6 +1009,9 @@ export class MasterService {
     if (query?.skuStatus) where.skuStatus = query.skuStatus;
     if (query?.brand) where.brand = { contains: query.brand, mode: 'insensitive' };
     if (query?.goodsStatus) where.goodsStatus = { contains: query.goodsStatus, mode: 'insensitive' };
+    if (query?.customerId) {
+      where.customerSkus = { some: { customerId: query.customerId } };
+    }
     if (query?.keyword?.trim()) {
       const kw = query.keyword.trim();
       where.OR = [
@@ -915,7 +1043,7 @@ export class MasterService {
   }
 
   async createSku(dto: CreateSkuDto) {
-    const { dgAttributes, companyMaterialNo, extendedAttributes, ...rest } = dto;
+    const { dgAttributes, companyMaterialNo, extendedAttributes, packLevels, ...rest } = dto;
     const dg = dgToPrisma(dgAttributes);
     const cmNo = companyMaterialNo?.trim() || dto.materialNo;
     const dup = await this.prisma.sku.findUnique({ where: { companyMaterialNo: cmNo } });
@@ -923,28 +1051,35 @@ export class MasterService {
       throw new BadRequestException(`我司物料号 ${cmNo} 已存在，系统唯一不可重复`);
     }
     const barcode = rest.barcode?.trim() || dto.materialNo;
-    return this.prisma.sku.create({
-      data: {
-        ...rest,
-        barcode,
-        companyMaterialNo: cmNo,
-        ...(extendedAttributes != null
-          ? { extendedAttributes: extendedAttributes as Prisma.InputJsonValue }
-          : {}),
-        ...(dg ? { dgAttributes: { create: dg } } : {}),
-      },
-      include: {
-        owner: true,
-        cargoType: true,
-        packagingType: true,
-        dgAttributes: true,
-      },
-    });
+    const packagingTypeCode = await this.resolvePackagingTypeCode(rest.packagingTypeCode);
+    try {
+      const sku = await this.prisma.sku.create({
+        data: {
+          ...rest,
+          packagingTypeCode,
+          barcode,
+          companyMaterialNo: cmNo,
+          ...(extendedAttributes != null
+            ? { extendedAttributes: extendedAttributes as Prisma.InputJsonValue }
+            : {}),
+          ...(dg ? { dgAttributes: { create: dg } } : {}),
+        },
+      });
+      const levels =
+        packLevels?.length
+          ? packLevels
+          : [{ level: 1, unitCode: 'EA', eaRatio: 1, barcode }];
+      await this.skuPack.syncPackLevels(sku.id, levels);
+      return this.findSku(sku.id);
+    } catch (e) {
+      this.rethrowSkuFkError(e);
+      throw e;
+    }
   }
 
   async updateSku(id: string, dto: UpdateSkuDto) {
     await this.findSku(id);
-    const { dgAttributes, companyMaterialNo, extendedAttributes, ...rest } = dto;
+    const { dgAttributes, companyMaterialNo, extendedAttributes, packLevels, ...rest } = dto;
     const dg = dgToPrisma(dgAttributes);
 
     if (companyMaterialNo) {
@@ -956,32 +1091,68 @@ export class MasterService {
       }
     }
 
-    return this.prisma.sku.update({
-      where: { id },
-      data: {
-        ...rest,
-        ...(companyMaterialNo ? { companyMaterialNo } : {}),
-        ...(extendedAttributes !== undefined
-          ? { extendedAttributes: extendedAttributes as Prisma.InputJsonValue }
-          : {}),
-        ...(dg
-          ? {
-              dgAttributes: {
-                upsert: {
-                  create: dg,
-                  update: dg,
+    const packagingTypeCode =
+      rest.packagingTypeCode !== undefined
+        ? await this.resolvePackagingTypeCode(rest.packagingTypeCode)
+        : undefined;
+
+    try {
+      await this.prisma.sku.update({
+        where: { id },
+        data: {
+          ...rest,
+          ...(packagingTypeCode !== undefined ? { packagingTypeCode } : {}),
+          ...(companyMaterialNo ? { companyMaterialNo } : {}),
+          ...(extendedAttributes !== undefined
+            ? { extendedAttributes: extendedAttributes as Prisma.InputJsonValue }
+            : {}),
+          ...(dg
+            ? {
+                dgAttributes: {
+                  upsert: {
+                    create: dg,
+                    update: dg,
+                  },
                 },
-              },
-            }
-          : {}),
-      },
-      include: {
-        owner: true,
-        cargoType: true,
-        packagingType: true,
-        dgAttributes: true,
-      },
-    });
+              }
+            : {}),
+        },
+      });
+      if (packLevels !== undefined) {
+        await this.skuPack.syncPackLevels(id, packLevels);
+      }
+      return this.findSku(id);
+    } catch (e) {
+      this.rethrowSkuFkError(e);
+      throw e;
+    }
+  }
+
+  convertSkuPackUnit(skuId: string, qty: number, fromUnit: string, toUnit: string) {
+    return this.skuPack.convertUnit(skuId, qty, fromUnit, toUnit);
+  }
+
+  private async resolvePackagingTypeCode(code?: string | null) {
+    const c = code?.trim();
+    if (!c) return undefined;
+    const row = await this.prisma.dictPackagingType.findUnique({ where: { code: c } });
+    if (!row) {
+      throw new BadRequestException(`包装类型「${c}」不存在，请从包装类型字典中选择`);
+    }
+    return c;
+  }
+
+  private rethrowSkuFkError(e: unknown) {
+    if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2003') {
+      const field = String(e.meta?.field_name ?? '');
+      if (field.includes('packaging_type_code')) {
+        throw new BadRequestException('包装类型无效，请从包装类型字典中选择');
+      }
+      if (field.includes('cargo_type_code')) {
+        throw new BadRequestException('货物类型无效，请从货物类型字典中选择');
+      }
+      throw new BadRequestException('关联主数据无效，请检查下拉选项是否来自系统字典');
+    }
   }
 
   async deleteSku(id: string) {
@@ -1001,6 +1172,7 @@ export class MasterService {
         cargoType: true,
         packagingType: true,
         dgAttributes: true,
+        packLevels: { orderBy: { level: 'asc' } },
       },
     });
     if (!row) throw new NotFoundException(`SKU ${id} not found`);

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Button, InputNumber, Select, Space, Table, Tag, message } from 'antd';
+import { Button, InputNumber, Space, Table, Tag, message } from 'antd';
+import RelatedDataSelect, { ENTITY_SELECT } from '../../components/RelatedDataSelect';
 import { procurementApi, type OrderMaterialLine, type ProcurementMaterial } from './api';
 
 const STATUS_COLOR: Record<string, string> = {
@@ -108,15 +109,16 @@ export default function MaterialLinesTab({ refType, refId }: Props) {
   return (
     <div>
       <Space style={{ marginBottom: 12 }} wrap>
-        <Select
+        <RelatedDataSelect
           placeholder="选择物料"
           style={{ width: 220 }}
           value={addMaterialId}
           onChange={setAddMaterialId}
-          options={materials.map((m) => ({
-            value: m.id,
-            label: `${m.code} ${m.name} (可用:${m.qtyAvailable ?? 0})`,
-          }))}
+          items={materials}
+          config={{
+            ...ENTITY_SELECT.material,
+            labelFn: (m) => `${m.name} (可用:${m.qtyAvailable ?? 0})`,
+          }}
         />
         <InputNumber min={0} value={addQty} onChange={(v) => setAddQty(v ?? 1)} />
         <Button type="primary" onClick={handleAdd}>添加行</Button>

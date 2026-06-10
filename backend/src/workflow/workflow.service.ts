@@ -270,6 +270,86 @@ export class WorkflowService {
         data: { feeApproved: true },
       });
     }
+    if (instance.businessType === 'MATERIAL_APPROVAL') {
+      await this.completeMaterialApproval(instance.businessId, outcome);
+    }
+  }
+
+  private async completeMaterialApproval(
+    approvalId: string,
+    outcome: 'APPROVED' | 'REJECTED',
+  ) {
+    const approval = await this.prisma.materialApproval.findUnique({
+      where: { id: approvalId },
+    });
+    if (!approval) return;
+
+    const lines = await this.prisma.orderMaterialLine.findMany({
+      where: { approvalId, status: 'PENDING_APPROVAL' },
+      include: { material: { include: { inventories: true } } },
+    });
+
+    if (outcome === 'APPROVED') {
+      for (const line of lines) {
+        await this.prisma.orderMaterialLine.update({
+          where: { id: line.id },
+          data: { status: 'APPROVED' },
+        });
+      }
+      await this.prisma.materialApproval.update({
+        where: { id: approvalId },
+        data: { status: 'APPROVED', approvedAt: new Date() },
+      });
+      return;
+    }
+
+    const owner = await this.prisma.owner.findFirst({ where: { isActive: true } });
+    const ownerId = owner?.id;
+    for (const line of lines) {
+      const invs = line.material.inventories;
+      const reserved = invs.reduce((s, i) => s + Number(i.qtyReserved), 0);
+      const releaseQty = Math.min(
+        reserved,
+        Number(line.requestedQty) - Number(line.fulfilledQty),
+      );
+
+      if (releaseQty > 0 && line.material.warehouseId && ownerId) {
+        const inv = await this.prisma.materialInventory.findFirst({
+          where: {
+            ownerId,
+            materialId: line.materialId,
+            warehouseId: line.material.warehouseId,
+            locationId: line.material.locationId,
+          },
+        });
+        if (inv) {
+          await this.prisma.materialInventory.update({
+            where: { id: inv.id },
+            data: { qtyReserved: { decrement: releaseQty } },
+          });
+          await this.prisma.materialInventoryTransaction.create({
+            data: {
+              materialId: line.materialId,
+              txnType: 'RELEASE',
+              qtyDelta: -releaseQty,
+              refType: line.refType,
+              refId: line.refId,
+              remark: '审批驳回释放预留',
+            },
+          });
+        }
+      }
+
+      await this.prisma.orderMaterialLine.update({
+        where: { id: line.id },
+        data: { status: 'REJECTED' },
+      });
+    }
+
+    await this.prisma.materialApproval.update({
+      where: { id: approvalId },
+      data: { status: 'REJECTED', approvedAt: new Date() },
+    });
   }
 
   private defaultApproveResult(wfCode: string): string {

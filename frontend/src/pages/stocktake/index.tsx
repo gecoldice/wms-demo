@@ -7,6 +7,8 @@ import {
   CountEntryButton,
   LockButton,
 } from "../../components/ActionIconButtons";
+import RelatedDataSelect, { ENTITY_SELECT } from "../../components/RelatedDataSelect";
+import { masterApi, type Owner, type Warehouse } from "../master/api";
 import {
   Button,
   Card,
@@ -72,8 +74,8 @@ const STATUS_COLOR: Record<string, string> = {
 };
 
 export default function StocktakePage() {
-  const [owners, setOwners] = useState<{ id: string; code: string }[]>([]);
-  const [warehouses, setWarehouses] = useState<{ id: string; code: string }[]>([]);
+  const [owners, setOwners] = useState<Owner[]>([]);
+  const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
   const [list, setList] = useState<Stocktake[]>([]);
   const [detail, setDetail] = useState<Stocktake | null>(null);
   const [loading, setLoading] = useState(false);
@@ -96,11 +98,11 @@ export default function StocktakePage() {
 
   useEffect(() => {
     loadList();
-    api<{ data: { id: string; code: string }[] }>("/owners")
-      .then((r) => setOwners(r.data))
-      .catch(() => {});
-    api<{ data: { id: string; code: string }[] }>("/warehouses")
-      .then((r) => setWarehouses(r.data))
+    Promise.all([masterApi.listOwners(), masterApi.listWarehouses()])
+      .then(([o, w]) => {
+        setOwners(o.data);
+        setWarehouses(w.data);
+      })
       .catch(() => {});
   }, [loadList]);
 
@@ -279,10 +281,10 @@ export default function StocktakePage() {
       <Modal title="新建盘点" open={createOpen} onOk={handleCreate} onCancel={() => setCreateOpen(false)}>
         <Form form={form} layout="vertical">
           <Form.Item name="ownerId" label="货主" rules={[{ required: true }]}>
-            <Select options={owners.map((o) => ({ value: o.id, label: o.code }))} />
+            <RelatedDataSelect items={owners} config={ENTITY_SELECT.owner} />
           </Form.Item>
           <Form.Item name="warehouseId" label="仓库" rules={[{ required: true }]}>
-            <Select options={warehouses.map((w) => ({ value: w.id, label: w.code }))} />
+            <RelatedDataSelect items={warehouses} config={ENTITY_SELECT.warehouse} />
           </Form.Item>
           <Form.Item name="type" label="类型" rules={[{ required: true }]} initialValue="SIMPLE">
             <Select

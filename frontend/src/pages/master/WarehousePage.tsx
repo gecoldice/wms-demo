@@ -26,7 +26,8 @@ import {
 import type { UploadProps } from "antd";
 import FlexTableHost from "../../components/FlexTableHost";
 import ResizableSplit from "../../components/ResizableSplit";
-import { ExportButton, ImportButton, RefreshButton } from "../../components/ActionIconButtons";
+import { useTableRowSelection } from "../../hooks/useTableRowSelection";
+import { ExportButton, ImportButton, RefreshButton, TemplateButton, EnableButton, BlockButton } from "../../components/ActionIconButtons";
 import { macaronColors } from "../../theme";
 import { masterApi, type OrgTreeRegion } from "./api";
 import { collectDetailRows, type WarehouseDetailRow, type WarehouseSelection } from "./warehouse-detail";
@@ -45,6 +46,7 @@ import {
   downloadLocationImportTemplateExcel,
   parseLocationImportCodes,
 } from "./warehouse-location-import";
+import { locationStatusToFields } from "./warehouse-location-utils";
 import WarehouseConfigModal from "./WarehouseConfigModal";
 
 type AddKind = WarehouseNavLevel;
@@ -99,7 +101,6 @@ export default function WarehousePage() {
   const [expandedRegion, setExpandedRegion] = useState<string | null>(null);
   const [expandedWarehouse, setExpandedWarehouse] = useState<string | null>(null);
   const [expandedCompartment, setExpandedCompartment] = useState<string | null>(null);
-  const [expandedZone, setExpandedZone] = useState<string | null>(null);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [modalMode, setModalMode] = useState<"add" | "edit">("add");
@@ -145,10 +146,59 @@ export default function WarehousePage() {
     [tree, berths, detailSelection, occupiedLocationIds],
   );
 
-  const tableColumns = useMemo(
-    () => warehouseDetailColumns(activeDetailLevel),
-    [activeDetailLevel],
-  );
+  const {
+    selectedRowKeys: locationSelectedKeys,
+    rowSelection: locationRowSelection,
+    clearSelection: clearLocationSelection,
+    handleRowClick: handleLocationRowClick,
+  } = useTableRowSelection(detailRows, (row) => row.rowKey);
+
+  const tableColumns = useMemo(() => {
+    const cols = warehouseDetailColumns(activeDetailLevel);
+    if (activeDetailLevel !== "location") return cols;
+    return cols.map((col) => {
+      if (col.dataIndex !== "locationStatus") return col;
+      return {
+        ...col,
+        render: (status: string) =>
+          status === "block" ? (
+            <span style={{ color: "#ff4d4f" }}>block</span>
+          ) : (
+            "启用"
+          ),
+      };
+    });
+  }, [activeDetailLevel]);
+
+  useEffect(() => {
+    if (activeDetailLevel === "location") {
+      clearLocationSelection();
+    }
+  }, [selection?.zoneId, activeDetailLevel, clearLocationSelection]);
+
+  useEffect(() => {
+    if (activeDetailLevel === "location") return;
+    if (!selection || detailRows.length === 0) {
+      setSelectedRowKey(null);
+      return;
+    }
+    const ctxId =
+      selection.level === "region"
+        ? selection.regionId
+        : selection.level === "warehouse"
+          ? selection.warehouseId
+          : selection.level === "compartment"
+            ? selection.compartmentId
+            : selection.level === "zone"
+              ? selection.zoneId
+              : undefined;
+    const match = ctxId ? detailRows.find((r) => r.id === ctxId) : undefined;
+    if (match) {
+      setSelectedRowKey(match.rowKey);
+    } else if (detailRows.length === 1) {
+      setSelectedRowKey(detailRows[0].rowKey);
+    }
+  }, [selection, detailRows, activeDetailLevel]);
 
   function selectNode(level: WarehouseNavLevel, ctx: NavCtx) {
     setSelection({ level, ...ctx });
@@ -184,25 +234,23 @@ export default function WarehousePage() {
     compartmentId: string,
     zoneId: string,
   ) {
-    selectNode("zone", { regionId, warehouseId, compartmentId, zoneId });
+    selectNode("location", { regionId, warehouseId, compartmentId, zoneId });
     setExpandedRegion(regionId);
     setExpandedWarehouse(`${regionId}|${warehouseId}`);
     setExpandedCompartment(`${regionId}|${warehouseId}|${compartmentId}`);
-    setExpandedZone(`${regionId}|${warehouseId}|${compartmentId}|${zoneId}`);
   }
 
-  function handleLocationClick(
-    regionId: string,
-    warehouseId: string,
-    compartmentId: string,
-    zoneId: string,
-    locationId: string,
-  ) {
-    selectNode("location", { regionId, warehouseId, compartmentId, zoneId, locationId });
-    setExpandedRegion(regionId);
-    setExpandedWarehouse(`${regionId}|${warehouseId}`);
-    setExpandedCompartment(`${regionId}|${warehouseId}|${compartmentId}`);
-    setExpandedZone(`${regionId}|${warehouseId}|${compartmentId}|${zoneId}`);
+  function getLocationImportCtx() {
+    if (!selection?.regionId || !selection?.warehouseId) return undefined;
+    for (const r of tree) {
+      if (r.id !== selection.regionId) continue;
+      for (const w of r.warehouses) {
+        if (w.id === selection.warehouseId) {
+          return { regionCode: r.code, warehouseCode: w.code };
+        }
+      }
+    }
+    return undefined;
   }
 
   function openAdd(kind: AddKind, ctx: NavCtx = {}) {
@@ -224,10 +272,11 @@ export default function WarehousePage() {
     form.setFieldsValue({
       code: row.code,
       name: row.level === "location" ? row.code : row.name,
-      remark: meta.remark ?? "",
+      remark: row.remark ?? meta.remark ?? "",
       zoneType: row.zoneType,
       warehouseType: row.warehouseType ?? ext.warehouseType,
       areaSqm: row.areaSqm ?? ext.areaSqm,
+      locationStatus: row.locationStatus ?? "启用",
     });
     setModalOpen(true);
   }
@@ -298,6 +347,7 @@ export default function WarehousePage() {
               zoneId: modalCtx.zoneId!,
               compartmentId: modalCtx.compartmentId!,
               code: v.code.trim(),
+              remark: v.remark?.trim(),
             });
             break;
           case "berth":
@@ -366,9 +416,14 @@ export default function WarehousePage() {
               zoneType: v.zoneType,
             });
             break;
-          case "location":
-            await masterApi.updateLocation(editingRow.id, {});
+          case "location": {
+            const statusFields = locationStatusToFields(v.locationStatus ?? "启用");
+            await masterApi.updateLocation(editingRow.id, {
+              remark: v.remark?.trim(),
+              ...statusFields,
+            });
             break;
+          }
           case "berth":
             message.warning("泊位编辑接口暂未开放");
             return;
@@ -401,7 +456,7 @@ export default function WarehousePage() {
       message.warning("请先选择库区");
       return;
     }
-    const codes = await parseLocationImportCodes(file);
+    const codes = await parseLocationImportCodes(file, getLocationImportCtx());
     if (!codes.length) {
       message.warning("未解析到有效库位编码");
       return;
@@ -429,7 +484,47 @@ export default function WarehousePage() {
       compartmentId: selection.compartmentId,
       zoneId: row.id,
     });
-    setExpandedZone(`${selection.regionId}|${selection.warehouseId}|${selection.compartmentId}|${row.id}`);
+  }
+
+  function renderLocationPanelExtra() {
+    if (activeDetailLevel !== "location" || !selection?.zoneId) return null;
+    return (
+      <Space size={2}>
+        <Upload {...locationImportProps}>
+          <ImportButton title="导入库位" />
+        </Upload>
+        <TemplateButton title="下载导入模板" onClick={downloadLocationImportTemplateExcel} />
+        <EnableButton
+          title="批量启用"
+          disabled={!locationSelectedKeys.length}
+          onClick={() => batchUpdateLocationStatus("启用")}
+        />
+        <BlockButton
+          title="批量 block"
+          disabled={!locationSelectedKeys.length}
+          onClick={() => batchUpdateLocationStatus("block")}
+        />
+      </Space>
+    );
+  }
+
+  async function batchUpdateLocationStatus(status: "启用" | "block") {
+    if (!locationSelectedKeys.length) {
+      message.warning("请先选择库位");
+      return;
+    }
+    const ids = detailRows
+      .filter((r) => locationSelectedKeys.includes(r.rowKey))
+      .map((r) => r.id);
+    const fields = locationStatusToFields(status);
+    try {
+      await Promise.all(ids.map((id) => masterApi.updateLocation(id, fields)));
+      message.success(`已将 ${ids.length} 个库位设为「${status}」`);
+      clearLocationSelection();
+      load();
+    } catch (e) {
+      message.error(String(e));
+    }
   }
 
   const locationImportProps: UploadProps = {
@@ -455,7 +550,12 @@ export default function WarehousePage() {
                 ? "zone"
                 : "location";
 
-    const selectedRow = detailRows.find((r) => r.rowKey === selectedRowKey) ?? null;
+    const selectedRow =
+      activeDetailLevel === "location"
+        ? locationSelectedKeys.length === 1
+          ? detailRows.find((r) => r.rowKey === locationSelectedKeys[0]) ?? null
+          : null
+        : detailRows.find((r) => r.rowKey === selectedRowKey) ?? null;
 
     return (
       <Space size={2} onClick={(e) => e.stopPropagation()}>
@@ -483,16 +583,6 @@ export default function WarehousePage() {
           <Button type="text" size="small" title="库位管理" onClick={() => viewZoneLocations(selectedRow)}>
             库位
           </Button>
-        )}
-        {activeDetailLevel === "location" && selection?.zoneId && (
-          <>
-            <Upload {...locationImportProps}>
-              <ImportButton title="导入库位" />
-            </Upload>
-            <Button type="text" size="small" title="下载导入模板" onClick={downloadLocationImportTemplateExcel}>
-              模板
-            </Button>
-          </>
         )}
         <Popconfirm
           title="确认删除？"
@@ -593,62 +683,23 @@ export default function WarehousePage() {
                                   {cExpanded && (
                                     <div className="unit-tree-subs">
                                       {comp.zones.map((zone) => {
-                                        const zKey = `${region.id}|${wh.id}|${comp.id}|${zone.id}`;
                                         const zSelected =
                                           selection?.zoneId === zone.id && selection.level === "zone";
-                                        const zExpanded = expandedZone === zKey;
                                         return (
-                                          <div key={zone.id} className="unit-tree-group">
-                                            <div
-                                              className={`unit-tree-sub${zSelected ? " active" : ""}`}
-                                              style={{ paddingLeft: 60 }}
-                                              onClick={() =>
-                                                handleZoneClick(
-                                                  region.id,
-                                                  wh.id,
-                                                  comp.id,
-                                                  zone.id,
-                                                )
-                                              }
-                                            >
-                                              <span style={{ flex: 1 }}>{zone.zoneType}</span>
-                                              <Button
-                                                type="text"
-                                                size="small"
-                                                className="unit-tree-toggle"
-                                                icon={zExpanded ? <UpOutlined /> : <DownOutlined />}
-                                                onClick={(e) =>
-                                                  toggle(e, setExpandedZone, zKey, expandedZone)
-                                                }
-                                              />
-                                            </div>
-                                            {zExpanded && (
-                                              <div className="unit-tree-subs">
-                                                {zone.locations.map((loc) => {
-                                                  const lSelected =
-                                                    selection?.locationId === loc.id &&
-                                                    selection.level === "location";
-                                                  return (
-                                                    <div
-                                                      key={loc.id}
-                                                      className={`unit-tree-sub${lSelected ? " active" : ""}`}
-                                                      style={{ paddingLeft: 76 }}
-                                                      onClick={() =>
-                                                        handleLocationClick(
-                                                          region.id,
-                                                          wh.id,
-                                                          comp.id,
-                                                          zone.id,
-                                                          loc.id,
-                                                        )
-                                                      }
-                                                    >
-                                                      {loc.code}
-                                                    </div>
-                                                  );
-                                                })}
-                                              </div>
-                                            )}
+                                          <div
+                                            key={zone.id}
+                                            className={`unit-tree-sub${zSelected ? " active" : ""}`}
+                                            style={{ paddingLeft: 60 }}
+                                            onClick={() =>
+                                              handleZoneClick(
+                                                region.id,
+                                                wh.id,
+                                                comp.id,
+                                                zone.id,
+                                              )
+                                            }
+                                          >
+                                            <span style={{ flex: 1 }}>{zone.zoneType}</span>
                                           </div>
                                         );
                                       })}
@@ -752,6 +803,7 @@ export default function WarehousePage() {
               size="small"
               extra={
                 <Space size={4}>
+                  {renderLocationPanelExtra()}
                   {showConfigButton && (
                     <Button
                       type="link"
@@ -807,18 +859,34 @@ export default function WarehousePage() {
                       pagination={{ pageSize: 50, size: "small", showSizeChanger: true }}
                       scroll={{ x: "max-content", y: scrollY }}
                       columns={tableColumns}
-                      rowSelection={{
-                        type: "radio",
-                        selectedRowKeys: selectedRowKey ? [selectedRowKey] : [],
-                        onChange: (keys) => setSelectedRowKey((keys[0] as string) ?? null),
-                      }}
+                      rowSelection={
+                        activeDetailLevel === "location"
+                          ? locationRowSelection
+                          : {
+                              type: "radio",
+                              selectedRowKeys: selectedRowKey ? [selectedRowKey] : [],
+                              onChange: (keys) => setSelectedRowKey((keys[0] as string) ?? null),
+                            }
+                      }
                       onRow={(row) => ({
-                        onClick: () => setSelectedRowKey(row.rowKey),
+                        onClick: (e) => {
+                          if (activeDetailLevel === "location") {
+                            handleLocationRowClick(row, e);
+                          } else {
+                            setSelectedRowKey(row.rowKey);
+                          }
+                        },
                         onDoubleClick: () => openEdit(row),
                         style: {
                           cursor: "pointer",
                           background:
-                            selectedRowKey === row.rowKey ? macaronColors.selectedRow : undefined,
+                            activeDetailLevel === "location"
+                              ? locationSelectedKeys.includes(row.rowKey)
+                                ? macaronColors.selectedRow
+                                : undefined
+                              : selectedRowKey === row.rowKey
+                                ? macaronColors.selectedRow
+                                : undefined,
                         },
                       })}
                     />
@@ -892,8 +960,18 @@ export default function WarehousePage() {
             </>
           )}
           <Form.Item name="remark" label="备注">
-            <Input />
+            <Input placeholder={modalKind === "location" ? "如：贵重品（与 SKU 属性联动）" : undefined} />
           </Form.Item>
+          {modalKind === "location" && modalMode === "edit" && (
+            <Form.Item name="locationStatus" label="状态">
+              <Select
+                options={[
+                  { value: "启用", label: "启用" },
+                  { value: "block", label: "block" },
+                ]}
+              />
+            </Form.Item>
+          )}
         </Form>
       </Modal>
 

@@ -20,6 +20,7 @@ import {
   message,
 } from 'antd';
 import dayjs from 'dayjs';
+import RelatedDataSelect, { ENTITY_SELECT } from '../../components/RelatedDataSelect';
 import { masterApi, type Warehouse } from '../master/api';
 import {
   appointmentApi,
@@ -245,14 +246,12 @@ export default function AppointmentPage() {
       title="司机预约管理"
       extra={
         <Space>
-          <Select
+          <RelatedDataSelect
             style={{ width: 200 }}
             value={warehouseId}
             onChange={setWarehouseId}
-            options={warehouses.map((w) => ({
-              value: w.id,
-              label: `${w.code} ${w.name}`,
-            }))}
+            items={warehouses}
+            config={ENTITY_SELECT.warehouse}
           />
           <Button type="primary" onClick={() => setCreateOpen(true)}>
             新建预约（PC代录）

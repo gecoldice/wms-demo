@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.module';
+import { WorkflowService } from '../workflow/workflow.service';
 import { EmailService } from './email.service';
 import {
   CreateMaterialCategoryDto,
@@ -48,11 +49,12 @@ export class ProcurementService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly email: EmailService,
+    private readonly workflow: WorkflowService,
   ) {}
 
   private async defaultOwnerId() {
     const owner = await this.prisma.owner.findFirst({ orderBy: { code: 'asc' } });
-    if (!owner) throw new BadRequestException('系统中尚无货主，请先在基础数据中创建货主');
+    if (!owner) throw new BadRequestException('系统中尚无客户/货主，请先在客户档案中创建客户');
     return owner.id;
   }
 
@@ -565,7 +567,40 @@ export class ProcurementService {
       });
     }
 
+    const warehouseId = await this.resolveRefWarehouseId(refType, refId);
+    await this.workflow.startInstance({
+      workflowCode: 'WF-09',
+      businessType: 'MATERIAL_APPROVAL',
+      businessId: approval.id,
+      warehouseId: warehouseId ?? undefined,
+      context: {
+        batchNo,
+        refType,
+        refId,
+        lineCount: lines.length,
+        summary: lines.map((l) => l.material.name).join('、'),
+      },
+    });
+
     return approval;
+  }
+
+  private async resolveRefWarehouseId(refType: string, refId: string): Promise<string | null> {
+    if (refType === 'INBOUND_ORDER') {
+      const order = await this.prisma.inboundOrder.findUnique({
+        where: { id: refId },
+        select: { warehouseId: true },
+      });
+      return order?.warehouseId ?? null;
+    }
+    if (refType === 'OUTBOUND_ORDER') {
+      const order = await this.prisma.outboundOrder.findUnique({
+        where: { id: refId },
+        select: { warehouseId: true },
+      });
+      return order?.warehouseId ?? null;
+    }
+    return null;
   }
 
   async approveLine(id: string, comment?: string) {

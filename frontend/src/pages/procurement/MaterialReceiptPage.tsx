@@ -3,6 +3,7 @@ import {
   Button, Card, Form, Input, InputNumber, Modal, Select, Space, Table, Tag, message,
 } from 'antd';
 import { PlusOutlined, ReloadOutlined } from '@ant-design/icons';
+import RelatedDataSelect, { ENTITY_SELECT } from '../../components/RelatedDataSelect';
 import { masterApi, type Warehouse } from '../master/api';
 import { procurementApi, type MaterialReceipt, type ProcurementMaterial, type SupplierProfile } from './api';
 
@@ -106,10 +107,10 @@ export default function MaterialReceiptPage() {
       <Modal title="新建物料入库单" open={modalOpen} onOk={handleCreate} onCancel={() => setModalOpen(false)} width={640}>
         <Form form={form} layout="vertical" initialValues={{ lines: [{}] }}>
           <Form.Item name="supplierId" label="供应商" rules={[{ required: true }]}>
-            <Select options={suppliers.map((s) => ({ value: s.id, label: `${s.code} ${s.name}` }))} />
+            <RelatedDataSelect items={suppliers} config={ENTITY_SELECT.supplier} />
           </Form.Item>
           <Form.Item name="warehouseId" label="收货仓库" rules={[{ required: true }]}>
-            <Select options={warehouses.map((w) => ({ value: w.id, label: w.name }))} />
+            <RelatedDataSelect items={warehouses} config={ENTITY_SELECT.warehouse} />
           </Form.Item>
           <Form.List name="lines">
             {(fields, { add, remove }) => (
@@ -117,7 +118,7 @@ export default function MaterialReceiptPage() {
                 {fields.map((field) => (
                   <Space key={field.key} align="baseline" style={{ display: 'flex', marginBottom: 8 }}>
                     <Form.Item {...field} name={[field.name, 'materialId']} rules={[{ required: true }]} label="物料">
-                      <Select style={{ width: 200 }} options={materials.map((m) => ({ value: m.id, label: `${m.code} ${m.name}` }))} />
+                      <RelatedDataSelect style={{ width: 200 }} items={materials} config={ENTITY_SELECT.material} />
                     </Form.Item>
                     <Form.Item {...field} name={[field.name, 'expectedQty']} rules={[{ required: true }]} label="数量">
                       <InputNumber min={0} />

@@ -3,10 +3,11 @@ import { Button } from "antd";
 import type { ButtonProps } from "antd";
 import {
   CheckOutlined,
+  CheckCircleOutlined,
   CloseOutlined,
   DeleteOutlined,
-  DownloadOutlined,
   EditOutlined,
+  ExportOutlined,
   FileExcelOutlined,
   ImportOutlined,
   InboxOutlined,
@@ -19,6 +20,7 @@ import {
   ReloadOutlined,
   SaveOutlined,
   SearchOutlined,
+  AuditOutlined,
   SendOutlined,
   ShoppingCartOutlined,
   StopOutlined,
@@ -40,13 +42,13 @@ export const ResetButton = (props: IconBtnProps) =>
   iconBtn(<ReloadOutlined />, { size: "small" }, props);
 
 export const ImportButton = (props: IconBtnProps) =>
-  iconBtn(<ImportOutlined />, { size: "small" }, props);
+  iconBtn(<ImportOutlined />, { type: "text", size: "small" }, props);
 
 export const ExportButton = (props: IconBtnProps) =>
-  iconBtn(<DownloadOutlined />, { size: "small" }, props);
+  iconBtn(<ExportOutlined />, { type: "text", size: "small" }, props);
 
 export const TemplateButton = (props: IconBtnProps) =>
-  iconBtn(<FileExcelOutlined />, { size: "small" }, props);
+  iconBtn(<FileExcelOutlined />, { type: "text", size: "small" }, props);
 
 export const CreateButton = (props: IconBtnProps) =>
   iconBtn(<PlusOutlined />, { type: "text", size: "small" }, props);
@@ -61,7 +63,7 @@ export const DeleteButton = (props: IconBtnProps) =>
   iconBtn(<MinusOutlined />, { type: "text", size: "small", danger: true }, props);
 
 export const SubmitButton = (props: IconBtnProps) =>
-  iconBtn(<SendOutlined />, { type: "text", size: "small" }, props);
+  iconBtn(<AuditOutlined />, { type: "text", size: "small" }, props);
 
 export const SaveButton = (props: IconBtnProps) =>
   iconBtn(<SaveOutlined />, { type: "primary", size: "small" }, props);
@@ -119,6 +121,12 @@ export const VoidButton = (props: IconBtnProps) =>
 
 export const CountEntryButton = (props: IconBtnProps) =>
   iconBtn(<EditOutlined />, {}, props);
+
+export const BlockButton = (props: IconBtnProps) =>
+  iconBtn(<StopOutlined />, { type: "text", size: "small", danger: true }, props);
+
+export const EnableButton = (props: IconBtnProps) =>
+  iconBtn(<CheckCircleOutlined />, { type: "text", size: "small" }, props);
 
 export const ReceiveConfirmButton = (props: IconBtnProps) =>
   iconBtn(<CheckOutlined />, { type: "primary" }, props);

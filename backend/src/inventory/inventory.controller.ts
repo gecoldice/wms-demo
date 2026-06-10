@@ -1,5 +1,6 @@
 ﻿import { Body, Controller, Get, Post, Query } from '@nestjs/common';
 import { InventoryAdjustDto } from './dto/inventory-adjust.dto';
+import { TitleTransferDto } from './dto/title-transfer.dto';
 import {
   InventoryQueryDto,
   InventoryTransactionsQueryDto,
@@ -23,5 +24,15 @@ export class InventoryController {
   @Get('transactions')
   transactions(@Query() query: InventoryTransactionsQueryDto) {
     return this.inventoryService.listTransactions(query);
+  }
+
+  @Get('title-transfers')
+  listTitleTransfers(@Query('ownerId') ownerId?: string) {
+    return this.inventoryService.listTitleTransfers(ownerId);
+  }
+
+  @Post('title-transfer')
+  transferTitle(@Body() body: TitleTransferDto) {
+    return this.inventoryService.transferTitle(body);
   }
 }

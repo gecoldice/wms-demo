@@ -310,6 +310,18 @@ export const WORKFLOW_DEFS = [
     onApprove: { apply_adjustment: true },
     onReject: { apply_adjustment: false },
   },
+  {
+    code: 'WF-09',
+    name: '材料领用审批',
+    module: 'procurement.material',
+    description: '入库/出库单材料需求提交审批',
+    triggerCondition: 'material_approval_submitted',
+    nodes: [
+      { nodeKey: 'node_1', name: '仓库主管审批', sortOrder: 0, assigneeRule: 'role:WAREHOUSE_SUPERVISOR', slaHours: 4 },
+    ],
+    onApprove: { material_approval: 'APPROVED' },
+    onReject: { material_approval: 'REJECTED' },
+  },
 ];
 
 /** 菜单权限码映射 — 与 navRoutes 路径对应 */

@@ -28,6 +28,8 @@ import {
   VerifyActionButton,
   VoidButton,
 } from '../../components/ActionIconButtons';
+import RelatedDataSelect, { ENTITY_SELECT } from '../../components/RelatedDataSelect';
+import SkuOrderLineFields from '../../components/SkuOrderLineFields';
 import {
   masterApi,
   type Customer,
@@ -288,14 +290,12 @@ export default function OutboundListPage() {
         <Space>
           <Link to="/outbound/query">出库查询</Link>
           <Link to="/warehouse/ops/appointment">司机预约</Link>
-          <Select
+          <RelatedDataSelect
             style={{ width: 200 }}
             value={ownerId}
             onChange={setOwnerId}
-            options={owners.map((o) => ({
-              value: o.id,
-              label: `${o.code} ${o.name}`,
-            }))}
+            items={owners}
+            config={ENTITY_SELECT.owner}
           />
         </Space>
       }
@@ -390,7 +390,7 @@ export default function OutboundListPage() {
         open={orderModal}
         onOk={createOrder}
         onCancel={() => setOrderModal(false)}
-        width={800}
+        width={920}
       >
         <Form form={orderForm} layout="vertical">
           <Row gutter={16}>
@@ -400,23 +400,12 @@ export default function OutboundListPage() {
                 label="仓库"
                 rules={[{ required: true }]}
               >
-                <Select
-                  options={warehouses.map((w) => ({
-                    value: w.id,
-                    label: `${w.code} ${w.name}`,
-                  }))}
-                />
+                <RelatedDataSelect items={warehouses} config={ENTITY_SELECT.warehouse} />
               </Form.Item>
             </Col>
             <Col span={8}>
               <Form.Item name="customerId" label="客户">
-                <Select
-                  allowClear
-                  options={customers.map((c) => ({
-                    value: c.id,
-                    label: `${c.code} ${c.name}`,
-                  }))}
-                />
+                <RelatedDataSelect allowClear items={customers} config={ENTITY_SELECT.customer} />
               </Form.Item>
             </Col>
             <Col span={8}>
@@ -451,59 +440,56 @@ export default function OutboundListPage() {
             {(fields, { add, remove }) => (
               <>
                 {fields.map((field) => (
-                  <Row gutter={8} key={field.key} align="middle">
-                    <Col span={8}>
-                      <Form.Item
-                        {...field}
-                        name={[field.name, 'skuId']}
-                        rules={[{ required: true }]}
-                      >
-                        <Select
-                          placeholder="SKU"
-                          showSearch
-                          optionFilterProp="label"
-                          options={skus.map((s) => ({
-                            value: s.id,
-                            label: `${s.materialNo} ${s.nameCn}`,
-                          }))}
-                          onChange={(skuId) => {
-                            const sku = skus.find((s) => s.id === skuId);
-                            if (sku) {
-                              const lines = orderForm.getFieldValue('lines');
-                              lines[field.name].ownerMaterialNo = sku.materialNo;
-                              orderForm.setFieldsValue({ lines });
-                            }
-                          }}
-                        />
-                      </Form.Item>
-                    </Col>
-                    <Col span={5}>
-                      <Form.Item
-                        {...field}
-                        name={[field.name, 'ownerMaterialNo']}
-                        rules={[{ required: true }]}
-                      >
-                        <Input placeholder="货主物料号" />
-                      </Form.Item>
-                    </Col>
-                    <Col span={4}>
-                      <Form.Item {...field} name={[field.name, 'batchNo']}>
-                        <Input placeholder="指定批次" />
-                      </Form.Item>
-                    </Col>
-                    <Col span={4}>
-                      <Form.Item
-                        {...field}
-                        name={[field.name, 'orderedQty']}
-                        rules={[{ required: true }]}
-                      >
-                        <InputNumber min={0.000001} style={{ width: '100%' }} />
-                      </Form.Item>
-                    </Col>
-                    <Col span={2}>
-                      <RemoveLineButton title="删除明细" onClick={() => remove(field.name)} />
-                    </Col>
-                  </Row>
+                  <div key={field.key}>
+                    <Row gutter={8} align="middle">
+                      <Col span={8}>
+                        <Form.Item
+                          {...field}
+                          name={[field.name, 'skuId']}
+                          rules={[{ required: true }]}
+                        >
+                          <RelatedDataSelect
+                            placeholder="SKU"
+                            items={skus}
+                            config={ENTITY_SELECT.sku}
+                            onChange={(skuId) => {
+                              const sku = skus.find((s) => s.id === skuId);
+                              if (sku) {
+                                const lines = orderForm.getFieldValue('lines');
+                                lines[field.name].ownerMaterialNo = sku.materialNo;
+                                if (!sku.batchManaged) lines[field.name].batchNo = undefined;
+                                orderForm.setFieldsValue({ lines });
+                              }
+                            }}
+                          />
+                        </Form.Item>
+                      </Col>
+                      <Col span={5}>
+                        <Form.Item
+                          {...field}
+                          name={[field.name, 'ownerMaterialNo']}
+                          rules={[{ required: true }]}
+                        >
+                          <Input placeholder="货主物料号" />
+                        </Form.Item>
+                      </Col>
+                      <Col span={4}>
+                        <Form.Item
+                          {...field}
+                          name={[field.name, 'orderedQty']}
+                          rules={[{ required: true }]}
+                        >
+                          <InputNumber min={0.000001} style={{ width: '100%' }} />
+                        </Form.Item>
+                      </Col>
+                      <Col span={2}>
+                        <RemoveLineButton title="删除明细" onClick={() => remove(field.name)} />
+                      </Col>
+                    </Row>
+                    <Row gutter={8}>
+                      <SkuOrderLineFields form={orderForm} field={field} skus={skus} mode="outbound" />
+                    </Row>
+                  </div>
                 ))}
                 <DashedAddButton title="添加明细" onClick={() => add({ orderedQty: 1 })} />
               </>

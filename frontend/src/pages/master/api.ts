@@ -170,6 +170,7 @@ export const masterApi = {
     if (params?.brand) q.set('brand', params.brand);
     if (params?.goodsStatus) q.set('goodsStatus', params.goodsStatus);
     if (params?.keyword) q.set('keyword', params.keyword);
+    if (params?.customerId) q.set('customerId', params.customerId);
     const qs = q.toString();
     return request<{ data: Sku[] }>(`/skus${qs ? `?${qs}` : ''}`);
   },
@@ -179,6 +180,8 @@ export const masterApi = {
     request<{ data: Sku }>(`/skus/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
   deleteSku: (id: string) =>
     request<{ data: Sku }>(`/skus/${id}`, { method: 'DELETE' }),
+  getSku: (id: string) =>
+    request<{ data: Sku }>(`/skus/${id}`),
 
   getSkuMasterOptions: () =>
     request<{ data: Record<string, unknown> }>('/config/sku-master-options'),
@@ -359,6 +362,7 @@ export interface Location {
   level?: string;
   isActive?: boolean;
   isLocked?: boolean;
+  remark?: string;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -575,6 +579,19 @@ export interface SkuQcScheme {
   status?: string;
 }
 
+export interface SkuPackLevel {
+  id?: string;
+  level: number;
+  unitCode: string;
+  eaRatio: number;
+  barcode?: string;
+  length?: number;
+  width?: number;
+  height?: number;
+  netWeight?: number;
+  grossWeight?: number;
+}
+
 export interface SkuExtendedAttributes {
   auxiliaryUnits?: SkuUnit[];
   packagingSpecs?: SkuPackagingSpec[];
@@ -665,6 +682,7 @@ export interface SkuQueryParams {
   mnemonicCode?: string;
   cargoCategory?: string;
   keyword?: string;
+  customerId?: string;
 }
 
 export interface Sku {
@@ -746,6 +764,7 @@ export interface Sku {
   shelfLifeDays?: number;
   dgAttributes?: SkuDgAttributes;
   owner?: Owner;
+  packLevels?: SkuPackLevel[];
 }
 
 export interface DictItem {

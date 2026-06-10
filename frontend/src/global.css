@@ -405,6 +405,7 @@ html, body, #root {
   display: flex;
   flex-direction: column;
   gap: 2px;
+  min-height: min-content;
 }
 .unit-tree-group {
   border-radius: 6px;
@@ -720,4 +721,40 @@ html, body, #root {
   height: 28px;
   border-radius: 6px;
   border: 1px solid rgba(0, 0, 0, 0.06);
+}
+
+/* ========== 可滚动页面 Card（收货等长内容页） ========== */
+.page-scroll-card.ant-card {
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.page-scroll-card > .ant-card-head {
+  flex-shrink: 0;
+}
+.page-scroll-card > .ant-card-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  display: block;
+}
+.page-scroll-body {
+  min-height: min-content;
+  padding-bottom: 24px;
+}
+.drawer-scroll-body {
+  max-height: calc(100vh - 120px);
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding-right: 4px;
+}
+.page-scroll-card .ant-table-wrapper {
+  overflow-x: auto;
+}
+.page-scroll-card .ant-typography-title {
+  word-break: break-word;
 }

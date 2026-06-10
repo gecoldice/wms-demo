@@ -313,6 +313,7 @@ export class MasterController {
     @Query('brand') brand?: string,
     @Query('goodsStatus') goodsStatus?: string,
     @Query('keyword') keyword?: string,
+    @Query('customerId') customerId?: string,
   ) {
     return {
       data: await this.master.listSkus({
@@ -327,6 +328,7 @@ export class MasterController {
         brand,
         goodsStatus,
         keyword,
+        customerId,
       }),
     };
   }
@@ -349,6 +351,18 @@ export class MasterController {
   @Delete('skus/:id')
   async deleteSku(@Param('id') id: string) {
     return { data: await this.master.deleteSku(id) };
+  }
+
+  @Get('skus/:id/pack-convert')
+  async convertSkuPack(
+    @Param('id') id: string,
+    @Query('qty') qty: string,
+    @Query('from') from: string,
+    @Query('to') to: string,
+  ) {
+    return {
+      data: await this.master.convertSkuPackUnit(id, Number(qty), from, to),
+    };
   }
 
   @Post('skus/upload-image')

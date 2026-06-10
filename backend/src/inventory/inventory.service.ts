@@ -7,6 +7,7 @@
 import { Prisma, Inventory } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.module';
 import { InventoryAdjustDto } from './dto/inventory-adjust.dto';
+import { TitleTransferDto } from './dto/title-transfer.dto';
 import {
   InventoryQueryDto,
   InventoryTransactionsQueryDto,
@@ -674,6 +675,111 @@ export class InventoryServiceImpl extends InventoryService {
     if (refType === 'RECEIVE_LINE') return 'RECEIVE';
     if (refType === 'PUTAWAY') return 'PUTAWAY_IN';
     return 'INCREASE';
+  }
+
+  async listTitleTransfers(ownerId?: string) {
+    return this.prisma.titleTransfer.findMany({
+      where: ownerId
+        ? { OR: [{ fromOwnerId: ownerId }, { toOwnerId: ownerId }] }
+        : undefined,
+      include: {
+        fromOwner: true,
+        toOwner: true,
+        customer: true,
+        inventory: { include: { sku: true, location: true } },
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 100,
+    });
+  }
+
+  async transferTitle(dto: TitleTransferDto) {
+    if (dto.fromOwnerId === dto.toOwnerId) {
+      throw new BadRequestException('转出货主与转入货主不能相同');
+    }
+    const qty = toDecimal(dto.qty);
+    const row = await this.prisma.inventory.findUnique({
+      where: { id: dto.inventoryId },
+      include: { sku: true },
+    });
+    if (!row) throw new BadRequestException('库存记录不存在');
+    if (row.ownerId !== dto.fromOwnerId) {
+      throw new BadRequestException('库存货主与转出方不一致');
+    }
+    if (row.qty.lt(qty)) {
+      throw new BadRequestException('转移数量超过可用库存');
+    }
+    const targetSku = await this.prisma.sku.findFirst({
+      where: { ownerId: dto.toOwnerId, materialNo: row.ownerMaterialNo },
+    });
+    if (!targetSku) {
+      throw new BadRequestException(
+        `目标货主未维护 SKU「${row.ownerMaterialNo}」，请先在目标货主下创建 SKU`,
+      );
+    }
+
+    const transferNo = `TT-${Date.now()}`;
+    return this.prisma.$transaction(async (tx) => {
+      await this.applyQtyDelta(tx, row, qty.negated());
+
+      const targetDim = {
+        ownerId: dto.toOwnerId,
+        locationId: row.locationId,
+        skuId: targetSku.id,
+        ownerMaterialNo: row.ownerMaterialNo,
+        batchNo: row.batchNo ?? undefined,
+        goodsStatusCode: row.goodsStatusCode,
+        customerOrderNo: row.customerOrderNo ?? undefined,
+        cartonNo: row.cartonNo ?? undefined,
+        palletBarcode: row.palletBarcode ?? undefined,
+        nameCn: row.nameCn ?? undefined,
+        nameEn: row.nameEn ?? undefined,
+        warehouseId: row.warehouseId ?? undefined,
+        zoneId: row.zoneId ?? undefined,
+      };
+      const { inventory: toInv } = await this.upsertInventoryRow(tx, targetDim, qty);
+
+      const record = await tx.titleTransfer.create({
+        data: {
+          transferNo,
+          inventoryId: row.id,
+          fromOwnerId: dto.fromOwnerId,
+          toOwnerId: dto.toOwnerId,
+          customerId: dto.customerId ?? null,
+          qty,
+          batchNo: row.batchNo,
+          remark: dto.remark,
+        },
+        include: { fromOwner: true, toOwner: true, customer: true },
+      });
+
+      await this.writeTransaction(tx, {
+        ownerId: dto.fromOwnerId,
+        inventoryId: row.id,
+        txnType: 'TITLE_TRANSFER_OUT',
+        qtyDelta: qty.negated(),
+        qtyBefore: row.qty,
+        qtyAfter: row.qty.minus(qty),
+        locationIdFrom: row.locationId,
+        goodsStatusBefore: row.goodsStatusCode,
+        goodsStatusAfter: row.goodsStatusCode,
+        ctx: { ownerId: dto.fromOwnerId, refType: 'TITLE_TRANSFER', refId: record.id, remark: dto.remark },
+      });
+      await this.writeTransaction(tx, {
+        ownerId: dto.toOwnerId,
+        inventoryId: toInv.id,
+        txnType: 'TITLE_TRANSFER_IN',
+        qtyDelta: qty,
+        qtyBefore: toInv.qty.minus(qty),
+        qtyAfter: toInv.qty,
+        locationIdTo: row.locationId,
+        goodsStatusBefore: row.goodsStatusCode,
+        goodsStatusAfter: row.goodsStatusCode,
+        ctx: { ownerId: dto.toOwnerId, refType: 'TITLE_TRANSFER', refId: record.id, remark: dto.remark },
+      });
+
+      return record;
+    });
   }
 
   private async writeTransaction(

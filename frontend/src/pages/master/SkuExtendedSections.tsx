@@ -1,18 +1,22 @@
+import { useEffect } from "react";
 import { Col, Form, Input, InputNumber, Row, Select, Switch } from "antd";
 import type { FormInstance } from "antd";
 import type { SkuMasterOptions } from "./sku-master-config";
 import { numOpts, opts } from "./sku-master-config";
-import { deriveStorageType } from "./sku-ghs-options";
 import {
   CategoryTripleField,
-  PackagingConversionRow,
   ValueWithFixedUnitField,
   ValueWithUnitField,
 } from "./SkuFormFields";
+import { SkuPackLevelsSection } from "./SkuPackLevelsSection";
 import { isBarrelPackaging } from "./sku-form-utils";
 import type { ProductCategoryOptions } from "./product-category-options";
 import type { SkuUnitConfigOptions } from "./useUnitConfigOptions";
 import { flattenUnitOptions, unitDisplaySymbol } from "./useUnitConfigOptions";
+import {
+  loadTemperatureStorageOptions,
+  matchStorageTypeFromRange,
+} from "./status-temperature";
 
 export const STORAGE_TYPE_OPTIONS = ["常温", "恒温", "冷藏", "冷冻", "温控"];
 
@@ -21,14 +25,22 @@ interface SectionProps {
   form?: FormInstance;
   categoryOptions?: ProductCategoryOptions;
   unitConfig?: SkuUnitConfigOptions;
+  packagingTypes?: Array<{ code: string; nameCn?: string; nameEn?: string; name?: string }>;
 }
 
-export function InventoryControlSection({ form, unitConfig }: SectionProps) {
+export function InventoryControlSection({ form, unitConfig, options }: SectionProps) {
   const expiryManaged = Form.useWatch("expiryManaged", form);
   const temperatureManaged = Form.useWatch("temperatureManaged", form);
+  const tempMin = Form.useWatch("tempMin", form);
+  const tempMax = Form.useWatch("tempMax", form);
   const stockManaged = Form.useWatch(["extendedAttributes", "stockManaged"], form);
 
-  const timeUnits = unitConfig?.timeUnits ?? [];
+  const expiryUnitOptions = (options.expiryUnits ?? ["天", "月", "年"]).map((u) => ({
+    value: u,
+    label: u,
+    nameCn: u,
+    symbol: u,
+  }));
   const tempUnits = unitConfig?.tempUnits ?? [];
   const stockUnits = unitConfig?.stockUnits ?? [];
 
@@ -39,14 +51,25 @@ export function InventoryControlSection({ form, unitConfig }: SectionProps) {
       form.setFieldsValue({ storageType: "常温", tempMin: undefined, tempMax: undefined });
       return;
     }
-    const st = deriveStorageType(
-      true,
-      form.getFieldValue("tempMin"),
-      form.getFieldValue("tempMax"),
-    );
-    form.setFieldValue("storageType", st);
-    form.setFieldValue("temperatureControlType", st);
+    const tempMin = form.getFieldValue("tempMin") as number | undefined;
+    const tempMax = form.getFieldValue("tempMax") as number | undefined;
+    const st =
+      matchStorageTypeFromRange(tempMin, tempMax) ??
+      form.getFieldValue("storageType") ??
+      "常温";
+    form.setFieldsValue({ storageType: st, temperatureControlType: st });
   }
+
+  const storageOptions = loadTemperatureStorageOptions();
+
+  useEffect(() => {
+    if (!form || !temperatureManaged) return;
+    if (tempMin == null && tempMax == null) return;
+    const st = matchStorageTypeFromRange(tempMin as number | undefined, tempMax as number | undefined);
+    if (st) {
+      form.setFieldsValue({ storageType: st, temperatureControlType: st });
+    }
+  }, [form, temperatureManaged, tempMin, tempMax]);
 
   return (
     <div className="sku-inventory-control">
@@ -80,8 +103,8 @@ export function InventoryControlSection({ form, unitConfig }: SectionProps) {
 
       {expiryManaged && (
         <Row gutter={12} className="sku-inventory-expand">
-          <ValueWithUnitField colSpan={8} label="有效期天数" valueName="shelfLifeDays" unitName="expiryUnit" unitOptions={timeUnits} />
-          <ValueWithUnitField colSpan={8} label="有效期预警天数" valueName="warningDays" unitName={["extendedAttributes", "warningDaysUnit"]} unitOptions={timeUnits} />
+          <ValueWithUnitField colSpan={8} label="有效期天数" valueName="shelfLifeDays" unitName="expiryUnit" unitOptions={expiryUnitOptions} />
+          <ValueWithUnitField colSpan={8} label="有效期预警天数" valueName="warningDays" unitName={["extendedAttributes", "warningDaysUnit"]} unitOptions={expiryUnitOptions} />
         </Row>
       )}
 
@@ -90,8 +113,8 @@ export function InventoryControlSection({ form, unitConfig }: SectionProps) {
           <ValueWithUnitField colSpan={6} label="温度下限" valueName="tempMin" unitName="tempUnit" unitOptions={tempUnits} />
           <ValueWithUnitField colSpan={6} label="温度上限" valueName="tempMax" unitName="tempUnit" unitOptions={tempUnits} />
           <Col span={6}>
-            <Form.Item name="storageType" label="温藏类型" className="sku-switch-item">
-              <Select allowClear showSearch options={STORAGE_TYPE_OPTIONS.map((v) => ({ value: v, label: v }))} onChange={onTemperatureChange} />
+            <Form.Item name="storageType" label="温藏类型" className="sku-switch-item" tooltip="根据温度区间自动匹配状态分类配置，可手动调整">
+              <Select allowClear showSearch options={storageOptions} />
             </Form.Item>
           </Col>
         </Row>
@@ -167,7 +190,7 @@ export function OpsControlSection({ options, form }: SectionProps) {
   );
 }
 
-export function PackagingSpecsFormSection({ form, unitConfig }: SectionProps) {
+export function PackagingSpecsFormSection({ form, unitConfig, packagingTypes }: SectionProps) {
   const lengthUnit = Form.useWatch("lengthUnit", form);
   const widthUnit = Form.useWatch("widthUnit", form);
   const heightUnit = Form.useWatch("heightUnit", form);
@@ -175,9 +198,8 @@ export function PackagingSpecsFormSection({ form, unitConfig }: SectionProps) {
   const packagingTypeCode = Form.useWatch("packagingTypeCode", form);
   const showDiameter = isBarrelPackaging(
     typeof packagingTypeCode === "string" ? packagingTypeCode : undefined,
-    unitConfig ? flattenUnitOptions(unitConfig) : undefined,
+    packagingTypes,
   );
-  const units = unitConfig?.packagingUnits ?? [];
   const allUnits = unitConfig ? flattenUnitOptions(unitConfig) : [];
   const lengthSymbol = unitDisplaySymbol(allUnits, lengthUnit as string);
   const widthSymbol = unitDisplaySymbol(allUnits, widthUnit as string);
@@ -199,30 +221,7 @@ export function PackagingSpecsFormSection({ form, unitConfig }: SectionProps) {
       <ValueWithFixedUnitField valueName="netWeight" label="净重" unit={weightSymbol} />
       <ValueWithFixedUnitField valueName="grossWeight" label="毛重" unit={weightSymbol} />
       <Col span={24}>
-        <PackagingConversionRow
-          title="一级包装（基本包装）换算"
-          ratioName={["extendedAttributes", "packagingConversions", "level1", "ratio"]}
-          fromUnitName={["extendedAttributes", "packagingConversions", "level1", "fromUnit"]}
-          toQtyName={["extendedAttributes", "packagingConversions", "level1", "toQty"]}
-          toUnitName={["extendedAttributes", "packagingConversions", "level1", "toUnit"]}
-          unitOptions={units}
-        />
-        <PackagingConversionRow
-          title="二级包装（外箱包装）换算"
-          ratioName={["extendedAttributes", "packagingConversions", "level2", "ratio"]}
-          fromUnitName={["extendedAttributes", "packagingConversions", "level2", "fromUnit"]}
-          toQtyName={["extendedAttributes", "packagingConversions", "level2", "toQty"]}
-          toUnitName={["extendedAttributes", "packagingConversions", "level2", "toUnit"]}
-          unitOptions={units}
-        />
-        <PackagingConversionRow
-          title="三级包装（托盘包装）换算"
-          ratioName={["extendedAttributes", "packagingConversions", "level3", "ratio"]}
-          fromUnitName={["extendedAttributes", "packagingConversions", "level3", "fromUnit"]}
-          toQtyName={["extendedAttributes", "packagingConversions", "level3", "toQty"]}
-          toUnitName={["extendedAttributes", "packagingConversions", "level3", "toUnit"]}
-          unitOptions={units}
-        />
+        <SkuPackLevelsSection form={form} />
       </Col>
     </Row>
   );

@@ -25,6 +25,7 @@ Thumbs.db
 coverage/
 .idea/
 .vscode/
+.cursor/
 
 # Local tools & uploads
 .tools/

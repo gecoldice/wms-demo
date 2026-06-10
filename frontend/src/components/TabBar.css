@@ -1,0 +1,14 @@
+.app-tab-bar {
+  background: #fff;
+  padding: 0 12px;
+  border-bottom: 1px solid #e8e8e8;
+  flex-shrink: 0;
+}
+
+.app-tab-bar .ant-tabs-nav {
+  margin-bottom: 0;
+}
+
+.app-tab-bar .ant-tabs-tab {
+  padding: 6px 12px !important;
+}

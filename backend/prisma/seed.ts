@@ -140,6 +140,19 @@ async function main() {
   const { seedAuth } = await import('./seed-auth');
   await seedAuth(prisma);
 
+  // Link existing SKUs to customers for inbound order filtering demo
+  const customers = await prisma.customer.findMany({ where: { isActive: true }, take: 20 });
+  const skus = await prisma.sku.findMany({ where: { isActive: true }, take: 100 });
+  for (const customer of customers) {
+    for (const sku of skus.filter((s) => s.ownerId === customer.ownerId)) {
+      await prisma.customerSku.upsert({
+        where: { customerId_skuId: { customerId: customer.id, skuId: sku.id } },
+        update: {},
+        create: { customerId: customer.id, skuId: sku.id },
+      });
+    }
+  }
+
   console.log(`Seed: ${cargoTypes.length} cargo, ${packagingTypes.length} packaging, ${goodsStatuses.length} goods status`);
 }
 

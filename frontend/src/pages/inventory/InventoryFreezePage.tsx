@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
-import { Card, Form, Input, Select, Space, message } from "antd";
+import { Card, Form, Input, Space, message } from "antd";
 import { useSearchParams } from "react-router-dom";
 import { ConfirmButton } from "../../components/ActionIconButtons";
+import RelatedDataSelect, { ENTITY_SELECT } from "../../components/RelatedDataSelect";
 import { masterApi, type Owner } from "../master/api";
 import { inventoryApi } from "./api";
 
@@ -49,12 +50,7 @@ export default function InventoryFreezePage() {
     <Card title="库存冻结 / 解冻">
       <Form form={form} layout="vertical" style={{ maxWidth: 520 }}>
         <Form.Item name="ownerId" label="货主" rules={[{ required: true }]}>
-          <Select
-            options={owners.map((o) => ({
-              value: o.id,
-              label: `${o.code} ${o.name}`,
-            }))}
-          />
+          <RelatedDataSelect items={owners} config={ENTITY_SELECT.owner} />
         </Form.Item>
         <Form.Item
           name="inventoryId"

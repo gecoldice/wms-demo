@@ -14,6 +14,7 @@ import {
 import AppCollapse from "../../components/AppCollapse";
 import { Link } from "react-router-dom";
 import { QueryButton, ResetButton } from "../../components/ActionIconButtons";
+import RelatedDataSelect, { ENTITY_SELECT } from "../../components/RelatedDataSelect";
 import { masterApi, type DictItem, type Owner } from "../master/api";
 import {
   inventoryApi,
@@ -148,28 +149,23 @@ export default function InventoryQueryPage() {
               label="货主"
               rules={[{ required: true, message: "请选择货主" }]}
             >
-              <Select
+              <RelatedDataSelect
                 size="small"
-                showSearch
-                optionFilterProp="label"
-                options={owners.map((o) => ({
-                  value: o.id,
-                  label: `${o.code} ${o.name}`,
-                }))}
+                items={owners}
+                config={ENTITY_SELECT.owner}
               />
             </Form.Item>
           </Col>
           <Col>
             <Form.Item name="goodsStatus" label="货物状态">
-              <Select
+              <RelatedDataSelect
                 allowClear
                 size="small"
-                showSearch
-                optionFilterProp="label"
-                options={goodsStatuses.map((g) => ({
-                  value: g.code,
-                  label: `${g.code} ${g.name ?? ""}`,
-                }))}
+                items={goodsStatuses}
+                config={{
+                  ...ENTITY_SELECT.dict,
+                  labelFn: (g) => String(g.name ?? g.code ?? ""),
+                }}
               />
             </Form.Item>
           </Col>

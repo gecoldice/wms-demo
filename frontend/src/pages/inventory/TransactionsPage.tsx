@@ -10,6 +10,7 @@ import {
 } from "antd";
 import { useSearchParams } from "react-router-dom";
 import { QueryButton } from "../../components/ActionIconButtons";
+import RelatedDataSelect, { ENTITY_SELECT } from "../../components/RelatedDataSelect";
 import { masterApi, type Owner } from "../master/api";
 import { inventoryApi, type InventoryTransaction } from "./api";
 
@@ -70,14 +71,7 @@ export default function TransactionsPage() {
     <Card title="库存流水">
       <Form form={form} className="query-fields-inline" layout="inline" size="small">
         <Form.Item name="ownerId" label="货主" rules={[{ required: true }]}>
-          <Select
-            showSearch
-            optionFilterProp="label"
-            options={owners.map((o) => ({
-              value: o.id,
-              label: `${o.code} ${o.name}`,
-            }))}
-          />
+          <RelatedDataSelect items={owners} config={ENTITY_SELECT.owner} />
         </Form.Item>
         <Form.Item name="inventoryId" label="库存 ID">
           <Input allowClear />

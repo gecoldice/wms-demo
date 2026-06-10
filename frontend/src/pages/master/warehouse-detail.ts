@@ -2,6 +2,11 @@ import type { DockBerth, OrgTreeRegion } from "./api";
 import { getCompartmentExt } from "./warehouse-config-meta";
 import { getCompartmentStats } from "./warehouse-stats";
 import {
+  formatLocationShort,
+  getLocationStatusLabel,
+  type LocationStatusLabel,
+} from "./warehouse-location-utils";
+import {
   formatWarehouseTime,
   getWarehouseMeta,
   type WarehouseEntryMeta,
@@ -17,6 +22,10 @@ export interface WarehouseDetailRow {
   remark: string;
   zoneType?: string;
   locationCount?: number;
+  locationShort?: string;
+  locationStatus?: LocationStatusLabel;
+  isActive?: boolean;
+  isLocked?: boolean;
   warehouseType?: string;
   areaSqm?: number;
   totalPallets?: number;
@@ -38,18 +47,39 @@ function rowFrom(
   dbCreatedAt?: string,
   dbUpdatedAt?: string,
   meta?: WarehouseEntryMeta,
-  extra?: { zoneType?: string; locationCount?: number; warehouseType?: string; areaSqm?: number; totalPallets?: number; availableAreaSqm?: number; availablePallets?: number },
+  extra?: {
+    zoneType?: string;
+    locationCount?: number;
+    warehouseType?: string;
+    areaSqm?: number;
+    totalPallets?: number;
+    availableAreaSqm?: number;
+    availablePallets?: number;
+    locationShort?: string;
+    locationStatus?: LocationStatusLabel;
+    isActive?: boolean;
+    isLocked?: boolean;
+    dbRemark?: string;
+  },
 ): WarehouseDetailRow {
   const m = meta ?? getWarehouseMeta(level, id);
+  const remark =
+    level === "location"
+      ? extra?.dbRemark ?? m.remark ?? ""
+      : m.remark ?? "";
   return {
     rowKey: `${level}:${id}`,
     level,
     id,
     code,
     name: level === "location" ? code : name,
-    remark: m.remark ?? "",
+    remark,
     zoneType: extra?.zoneType,
     locationCount: extra?.locationCount,
+    locationShort: extra?.locationShort,
+    locationStatus: extra?.locationStatus,
+    isActive: extra?.isActive,
+    isLocked: extra?.isLocked,
     warehouseType: extra?.warehouseType,
     areaSqm: extra?.areaSqm,
     totalPallets: extra?.totalPallets,
@@ -85,7 +115,8 @@ export function collectDetailRows(
   const { level, regionId, warehouseId, compartmentId, zoneId } = selection;
 
   if (level === "region") {
-    return tree.map((r) =>
+    const regions = regionId ? tree.filter((r) => r.id === regionId) : tree;
+    return regions.map((r) =>
       rowFrom("region", r.id, r.code, r.name, r.createdAt, r.updatedAt),
     );
   }
@@ -147,9 +178,33 @@ export function collectDetailRows(
         for (const c of w.compartments) {
           for (const z of c.zones) {
             if (zoneId && z.id !== zoneId) continue;
-            return z.locations.map((loc) =>
-              rowFrom("location", loc.id, loc.code, loc.code, loc.createdAt, loc.updatedAt),
-            );
+            return z.locations.map((loc) => {
+              const locationShort = formatLocationShort(
+                c.code,
+                loc.aisle,
+                loc.bay,
+                loc.level,
+                loc.code,
+              );
+              const locationStatus = getLocationStatusLabel(loc.isActive, loc.isLocked);
+              const meta = getWarehouseMeta("location", loc.id);
+              return rowFrom(
+                "location",
+                loc.id,
+                loc.code,
+                loc.code,
+                loc.createdAt,
+                loc.updatedAt,
+                meta,
+                {
+                  locationShort,
+                  locationStatus,
+                  isActive: loc.isActive,
+                  isLocked: loc.isLocked,
+                  dbRemark: loc.remark ?? meta.remark,
+                },
+              );
+            });
           }
         }
       }

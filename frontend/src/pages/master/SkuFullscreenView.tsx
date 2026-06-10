@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { Descriptions, Modal } from "antd";
-import type { Sku, SkuExtendedAttributes } from "./api";
+import type { Sku, SkuExtendedAttributes, SkuPackLevel } from "./api";
 import { SKU_STATUS_LABELS } from "./sku-ghs-options";
 
 function yn(v?: boolean) { return v ? "Y" : "N"; }
@@ -28,7 +28,7 @@ export default function SkuFullscreenView({ open, onClose, sku, formValues, owne
     {
       title: "物料信息",
       items: [
-        row("货主", ownerName), row("货主物料号", v.materialNo), row("我司物料号", v.companyMaterialNo),
+        row("客户/货主", ownerName), row("SKU No.", v.materialNo),
         row("中文品名", v.nameCn), row("英文品名", v.nameEn), row("商品副标题", v.subtitle),
         row("品牌", v.brand), row("货物类别", v.cargoCategory),
         row("助记码", v.mnemonicCode), row("商品图片", v.imageUrl ? "已上传" : null),
@@ -89,6 +89,24 @@ export default function SkuFullscreenView({ open, onClose, sku, formValues, owne
       ].filter(Boolean) as { label: string; value: ReactNode }[],
     },
   ];
+
+  const packLevels = (v.packLevels ?? sku?.packLevels) as SkuPackLevel[] | undefined;
+  if (packLevels?.length) {
+    sections.push({
+      title: "包装层级（EA/BOX/PALLET）",
+      items: packLevels.map((p) => ({
+        label: `L${p.level} ${p.unitCode}`,
+        value: [
+          `1${p.unitCode}=${p.eaRatio} EA`,
+          p.barcode ? `条码 ${p.barcode}` : null,
+          p.length != null ? `${p.length}×${p.width}×${p.height}` : null,
+          p.grossWeight != null ? `毛重 ${p.grossWeight}` : null,
+        ]
+          .filter(Boolean)
+          .join(" · "),
+      })),
+    });
+  }
 
   if (ext.auxiliaryUnits?.length) {
     sections.push({

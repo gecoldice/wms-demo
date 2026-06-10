@@ -1,9 +1,11 @@
 ﻿import {
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   Post,
+  Put,
   Query,
 } from '@nestjs/common';
 import {
@@ -20,6 +22,7 @@ import {
   ScanReceiveDto,
   StartReceiveDto,
   SubmitIqcDto,
+  UpdateInboundOrderDto,
 } from './dto/inbound.dto';
 import { InboundService } from './inbound.service';
 
@@ -60,6 +63,16 @@ export class InboundController {
     return this.inboundService.createOrder(body);
   }
 
+  @Put('inbound-orders/:id')
+  updateOrder(@Param('id') id: string, @Body() body: UpdateInboundOrderDto) {
+    return this.inboundService.updateOrder(id, body);
+  }
+
+  @Delete('inbound-orders/:id')
+  deleteOrder(@Param('id') id: string) {
+    return this.inboundService.deleteOrder(id);
+  }
+
   @Post('inbound-orders/:id/submit')
   submit(@Param('id') id: string) {
     return this.inboundService.submitOrder(id);
@@ -73,6 +86,11 @@ export class InboundController {
   @Post('inbound-orders/:id/cancel')
   cancel(@Param('id') id: string) {
     return this.inboundService.cancelOrder(id);
+  }
+
+  @Post('inbound-orders/:id/revert-draft')
+  revertToDraft(@Param('id') id: string) {
+    return this.inboundService.revertToDraft(id);
   }
 
   @Post('inbound-orders/:id/start-receive')
@@ -142,5 +160,10 @@ export class InboundController {
   @Post('inbound-orders/:id/scan-receive')
   scanReceive(@Param('id') id: string, @Body() body: ScanReceiveDto) {
     return this.inboundService.scanReceive(id, body);
+  }
+
+  @Get('inbound-orders/:id/resolve-barcode')
+  resolveBarcode(@Param('id') id: string, @Query('barcode') barcode: string) {
+    return this.inboundService.resolveScanBarcode(id, barcode);
   }
 }

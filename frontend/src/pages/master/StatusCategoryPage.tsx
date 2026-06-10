@@ -5,6 +5,7 @@ import type { UploadProps } from "antd";
 import FlexTableHost from "../../components/FlexTableHost";
 import ResizableSplit from "../../components/ResizableSplit";
 import { ExportButton, ImportButton, TemplateButton } from "../../components/ActionIconButtons";
+import { downloadExcelTemplate, readSpreadsheetRows } from "../../utils/excel-template";
 import { masterApi, type Sku } from "./api";
 import StatusCategoryPanel, { type StatusCategoryPanelRef } from "./StatusCategoryPanel";
 import {
@@ -124,21 +125,19 @@ export default function StatusCategoryPage() {
       l1.children.map((l2) => {
         const codeL1 = codeMap[l1.key] ?? "";
         const codeL2 = codeMap[l2DirKey(l1.key, l2.key)] ?? "";
-        return [codeL1, l1.label, l2.label, ""].map((c) => `"${String(c).replace(/"/g, '""')}"`).join(",");
+        return [codeL1, l1.label, l2.label, ""];
       }),
     );
-    const blob = new Blob(["\uFEFF" + [header.join(","), ...lines].join("\n")], {
-      type: "text/csv;charset=utf-8",
-    });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = "status_category_template.csv";
-    a.click();
+    downloadExcelTemplate(
+      "status_category_template.xlsx",
+      "状态分类导入模板",
+      [header, ...lines],
+      [12, 16, 16, 16],
+    );
   }
 
   async function importCategories(file: File) {
-    const text = (await file.text()).replace(/^\uFEFF/, "");
-    const rows = text.split(/\r?\n/).filter(Boolean);
+    const rows = await readSpreadsheetRows(file);
     if (rows.length < 2) {
       message.error("文件无有效数据");
       return;
@@ -147,11 +146,7 @@ export default function StatusCategoryPage() {
     const nextCustomL1: StatusL1Def[] = [...loadCustomL1()];
     const nextCustomL2: Record<string, StatusL2Def[]> = { ...loadCustomL2() };
     const nextCustomL3: Record<string, StatusL3Def[]> = { ...loadCustomL3() };
-    for (const line of rows.slice(1)) {
-      const cols =
-        line.match(/("([^"]|"")*"|[^,]+)/g)?.map((c) =>
-          c.replace(/^"|"$/g, "").replace(/""/g, '"').trim(),
-        ) ?? [];
+    for (const cols of rows.slice(1)) {
       const [, l1Label, l2Label, l3Label] = cols;
       if (!l1Label?.trim()) continue;
       let l1 = [...DEFAULT_STATUS_CATEGORIES, ...nextCustomL1].find((c) => c.label === l1Label.trim());
@@ -195,7 +190,7 @@ export default function StatusCategoryPage() {
   }
 
   const importProps: UploadProps = {
-    accept: ".csv,.txt",
+    accept: ".xlsx,.xls",
     showUploadList: false,
     beforeUpload: async (file) => {
       await importCategories(file);

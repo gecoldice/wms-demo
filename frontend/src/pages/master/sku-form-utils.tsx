@@ -1,8 +1,5 @@
 import type { FormItemProps } from "antd";
 import { Form } from "antd";
-
-import type { UnitSelectOption } from "./useUnitConfigOptions";
-
 /** 必填项：无星号，通过红色边框标识 */
 export function SkuRequiredItem({ className, rules, ...rest }: FormItemProps) {
   const labelText = typeof rest.label === "string" ? rest.label : "此项";
@@ -20,13 +17,11 @@ const BARREL_KEYWORDS = ["桶", "barrel", "drum", "tank", "罐"];
 
 export function isBarrelPackaging(
   packagingType?: string | null,
-  allUnits?: UnitSelectOption[],
+  packagingTypes?: Array<{ code: string; nameCn?: string; nameEn?: string; name?: string }>,
 ) {
   if (!packagingType) return false;
-  const hit = allUnits?.find(
-    (o) => o.symbol === packagingType || o.nameCn === packagingType || o.value === packagingType,
-  );
-  const candidates = [packagingType, hit?.nameCn, hit?.symbol].filter(Boolean) as string[];
+  const dict = packagingTypes?.find((p) => p.code === packagingType);
+  const candidates = [packagingType, dict?.nameCn, dict?.nameEn, dict?.name].filter(Boolean) as string[];
   return candidates.some((text) => {
     const t = text.toLowerCase();
     return BARREL_KEYWORDS.some((k) => t.includes(k.toLowerCase()));

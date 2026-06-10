@@ -6,9 +6,11 @@ import {
   Select,
   Table,
   Tabs,
+  Alert,
   message,
 } from "antd";
 import { AddButton } from "../../components/ActionIconButtons";
+import RelatedDataSelect, { ENTITY_SELECT } from "../../components/RelatedDataSelect";
 import { masterApi, type Owner, type Supplier } from "./api";
 
 export default function PartnersPage() {
@@ -50,16 +52,23 @@ export default function PartnersPage() {
     load();
   }
 
-  const ownerOptions = owners.map((o) => ({ value: o.id, label: `${o.code} ${o.name}` }));
+  const ownerOptions = owners;
 
   return (
     <Tabs
       items={[
         {
           key: "owners",
-          label: "货主",
+          label: "货主（由客户档案同步）",
           children: (
             <Card className="panel-fill-card" title="货主">
+              <Alert
+                type="info"
+                showIcon
+                style={{ marginBottom: 16 }}
+                message="货主 vs 客户 vs 货权"
+                description="货主是库存账册归属（仓储委托方）；客户在「销售中心」维护，创建时自动同步货主。货权转移在「库存 → 货权转移」办理，不改变物理库位，仅变更货主账册。"
+              />
               <Form form={ownerForm} layout="inline" style={{ marginBottom: 16 }}>
                 <Form.Item name="code" rules={[{ required: true }]}>
                   <Input placeholder="编码 OWN_A" />
@@ -100,7 +109,12 @@ export default function PartnersPage() {
             <Card className="panel-fill-card" title="供应商">
               <Form form={supplierForm} layout="inline" style={{ marginBottom: 16 }}>
                 <Form.Item name="ownerId" rules={[{ required: true }]}>
-                  <Select placeholder="货主" style={{ width: 180 }} options={ownerOptions} />
+                  <RelatedDataSelect
+                    placeholder="货主"
+                    style={{ width: 180 }}
+                    items={ownerOptions}
+                    config={ENTITY_SELECT.owner}
+                  />
                 </Form.Item>
                 <Form.Item name="code" rules={[{ required: true }]}>
                   <Input placeholder="编码" />
@@ -117,7 +131,7 @@ export default function PartnersPage() {
                 dataSource={suppliers}
                 pagination={false}
                 columns={[
-                  { title: "货主", render: (_, r) => owners.find((o) => o.id === r.ownerId)?.code ?? r.ownerId },
+                  { title: "货主", render: (_, r) => owners.find((o) => o.id === r.ownerId)?.name ?? r.ownerId },
                   { title: "编码", dataIndex: "code" },
                   { title: "名称", dataIndex: "name" },
                 ]}

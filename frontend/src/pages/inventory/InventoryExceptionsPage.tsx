@@ -9,6 +9,7 @@ import {
   message,
 } from "antd";
 import { QueryButton } from "../../components/ActionIconButtons";
+import RelatedDataSelect, { ENTITY_SELECT } from "../../components/RelatedDataSelect";
 import { masterApi, type Owner } from "../master/api";
 import { inventoryApi, type WmsExceptionRow } from "./api";
 
@@ -54,15 +55,11 @@ export default function InventoryExceptionsPage() {
     <Card title="库存异常（拦截记录）">
       <Form form={form} layout="inline" size="small" style={{ marginBottom: 16 }}>
         <Form.Item name="ownerId" label="货主">
-          <Select
+          <RelatedDataSelect
             allowClear
-            showSearch
-            optionFilterProp="label"
             style={{ width: 220 }}
-            options={owners.map((o) => ({
-              value: o.id,
-              label: `${o.code} ${o.name}`,
-            }))}
+            items={owners}
+            config={ENTITY_SELECT.owner}
           />
         </Form.Item>
         <Form.Item name="handleStatus" label="处理状态">

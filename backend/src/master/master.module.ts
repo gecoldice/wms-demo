@@ -2,10 +2,11 @@
 import { MasterController } from './master.controller';
 import { MasterService } from './master.service';
 import { CompanyLookupService } from './company-lookup.service';
+import { SkuPackService } from './sku-pack.service';
 
 @Module({
   controllers: [MasterController],
-  providers: [MasterService, CompanyLookupService],
-  exports: [MasterService],
+  providers: [MasterService, CompanyLookupService, SkuPackService],
+  exports: [MasterService, SkuPackService],
 })
 export class MasterModule {}

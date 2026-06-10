@@ -37,7 +37,18 @@ export async function apiRequest<T>(
   }
   if (!res.ok) {
     const err = await res.text();
-    throw new Error(`${res.status} ${path}: ${err}`);
+    const generic500 =
+      res.status === 500 &&
+      (!err ||
+        err.includes('Internal server error') ||
+        err.includes('ECONNREFUSED') ||
+        err.includes('connect ECONNREFUSED'));
+    if (generic500) {
+      throw new Error(
+        `后端服务未启动或无法连接（${res.status} ${path}）。请先运行：cd wms-demo 后执行 docker compose up -d，再 cd backend && npm run start:dev`,
+      );
+    }
+    throw new Error(`${res.status} ${path}: ${err || res.statusText}`);
   }
   return res.json();
 }
@@ -113,6 +124,7 @@ export interface WorkflowTask {
     businessType: string;
     businessId: string;
     status: string;
+    context?: Record<string, unknown>;
     definition: { code: string; name: string };
   };
   node: { name: string };
