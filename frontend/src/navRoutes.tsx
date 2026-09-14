@@ -180,6 +180,7 @@ export const implementedPaths = new Set([
   "/pda/receive",
 ]);
 
+/** 按权限过滤，并去掉未实现叶子，避免侧栏进入占位页 */
 export function filterNavTree(
   items: NavItem[],
   can: (permission: string) => boolean,
@@ -189,7 +190,10 @@ export function filterNavTree(
     if (isNavGroup(item)) {
       const children = filterNavTree(item.children, can);
       if (children.length) result.push({ ...item, children });
-    } else if (!item.permission || can(item.permission)) {
+    } else if (
+      implementedPaths.has(item.path) &&
+      (!item.permission || can(item.permission))
+    ) {
       result.push(item);
     }
   }

@@ -2,6 +2,7 @@ import { Card, Form, Input, message } from "antd";
 import { useNavigate } from "react-router-dom";
 import { LoginButton } from "../../components/ActionIconButtons";
 import { useAuth } from "../../auth/AuthContext";
+import { formatLoginError } from "../../auth/login-error";
 
 export default function LoginPage() {
   const { login } = useAuth();
@@ -18,7 +19,7 @@ export default function LoginPage() {
               message.success("登录成功");
               navigate("/master/skus", { replace: true });
             } catch (e) {
-              message.error(String(e));
+              message.error(formatLoginError(e));
             }
           }}
         >
