@@ -14,10 +14,12 @@ import {
 } from 'antd';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ConfirmButton, ShipButton } from '../../components/ActionIconButtons';
+import { useAuth } from '../../auth/AuthContext';
 import { masterApi } from '../master/api';
 import { outboundApi, type OutboundOrder, type PickTask } from '../outbound/api';
 
 export default function PdaPickPage() {
+  const { can } = useAuth();
   const [searchParams] = useSearchParams();
   const orderIdParam = searchParams.get('orderId') ?? '';
   const [orders, setOrders] = useState<OutboundOrder[]>([]);
@@ -192,6 +194,7 @@ export default function PdaPickPage() {
           ) : order.status === 'PICKED' ? (
             <Space direction="vertical" style={{ width: '100%' }}>
               <Typography.Text type="success">全部拣货完成</Typography.Text>
+              {can('outbound.verify.execute') && (
               <ConfirmButton
                 title="一键复核全部（可选）"
                 loading={loading}
@@ -223,6 +226,7 @@ export default function PdaPickPage() {
                   }
                 }}
               />
+              )}
               <ShipButton
                 title="PDA 确认发货（扣库存）"
                 loading={loading}

@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.module';
+import { DataScopeService } from '../auth/data-scope.service';
 import {
   AppointmentStatus,
   BusyLevel,
@@ -60,6 +61,7 @@ export class AppointmentService {
     private readonly prisma: PrismaService,
     private readonly busyLevel: BusyLevelService,
     private readonly workflow: WorkflowService,
+    private readonly dataScope: DataScopeService,
   ) {}
 
   async list(params: {
@@ -69,9 +71,10 @@ export class AppointmentService {
     plateNumber?: string;
     slotDate?: string;
   }) {
-    const where: Prisma.DriverAppointmentWhereInput = {};
+    const where: Prisma.DriverAppointmentWhereInput = {
+      ...this.dataScope.ownerWhere(params.ownerId),
+    };
     if (params.warehouseId) where.warehouseId = params.warehouseId;
-    if (params.ownerId) where.ownerId = params.ownerId;
     if (params.status) where.status = params.status;
     if (params.plateNumber) {
       where.plateNumber = {
@@ -108,6 +111,7 @@ export class AppointmentService {
       },
     });
     if (!row) throw new NotFoundException('预约不存在');
+    if (row.ownerId) this.dataScope.assertOwner(row.ownerId);
     return { data: row };
   }
 
@@ -117,6 +121,7 @@ export class AppointmentService {
   }
 
   async create(dto: CreateAppointmentDto) {
+    if (dto.ownerId) this.dataScope.assertOwner(dto.ownerId);
     if (dto.isHazmat) {
       if (!dto.transportPermitUrl) {
         throw new BadRequestException('危险品车辆须上传道路运输许可证');

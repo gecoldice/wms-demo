@@ -2,18 +2,7 @@
  * Stocktake smoke test: SIMPLE / DYNAMIC / FULL
  * Run: npm run test:e2e-stocktake (after e2e-test1 master data exists)
  */
-const BASE = process.env.API_BASE ?? 'http://localhost:3000/api';
-
-async function api<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
-  const res = await fetch(`${BASE}${path}`, {
-    method,
-    headers: { 'Content-Type': 'application/json' },
-    body: body ? JSON.stringify(body) : undefined,
-  });
-  const text = await res.text();
-  if (!res.ok) throw new Error(`${method} ${path} -> ${res.status}: ${text}`);
-  return JSON.parse(text) as T;
-}
+import { api, login } from './http';
 
 async function ensureInventory(ownerId: string, warehouseId: string) {
   const inv = await api<{ data: { qty: string }[]; total: number }>(
@@ -75,6 +64,7 @@ async function ensureInventory(ownerId: string, warehouseId: string) {
 }
 
 async function main() {
+  await login();
   const owners = await api<{ data: { id: string; code: string }[] }>('/owners');
   const owner = owners.data.find((o) => o.code === 'OWN_A');
   if (!owner) throw new Error('Run e2e-test1 or seed-demo first');

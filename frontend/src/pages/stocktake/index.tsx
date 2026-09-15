@@ -9,6 +9,7 @@ import {
 } from "../../components/ActionIconButtons";
 import RelatedDataSelect, { ENTITY_SELECT } from "../../components/RelatedDataSelect";
 import { masterApi, type Owner, type Warehouse } from "../master/api";
+import { getToken } from "../../auth/api";
 import {
   Button,
   Card,
@@ -26,9 +27,12 @@ import {
 const API = "/api";
 
 async function api<T>(path: string, method = "GET", body?: unknown): Promise<T> {
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  const token = getToken();
+  if (token) headers.Authorization = `Bearer ${token}`;
   const res = await fetch(`${API}${path}`, {
     method,
-    headers: { "Content-Type": "application/json" },
+    headers,
     body: body ? JSON.stringify(body) : undefined,
   });
   const text = await res.text();

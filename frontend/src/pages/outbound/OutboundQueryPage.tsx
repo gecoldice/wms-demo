@@ -12,6 +12,7 @@ import {
 import { Link } from 'react-router-dom';
 import { QueryButton, ResetButton } from '../../components/ActionIconButtons';
 import RelatedDataSelect, { ENTITY_SELECT } from '../../components/RelatedDataSelect';
+import { useAuth } from '../../auth/AuthContext';
 import { masterApi, type Owner } from '../master/api';
 import { outboundApi, type OutboundOrder } from './api';
 
@@ -28,6 +29,7 @@ const STATUS_LABEL: Record<string, string> = {
 };
 
 export default function OutboundQueryPage() {
+  const { can } = useAuth();
   const [form] = Form.useForm();
   const [owners, setOwners] = useState<Owner[]>([]);
   const [rows, setRows] = useState<OutboundOrder[]>([]);
@@ -148,7 +150,7 @@ export default function OutboundQueryPage() {
                 {['PICK_PENDING', 'PICKING'].includes(r.status) && (
                   <Link to={`/outbound/${r.id}/pick`}>拣货</Link>
                 )}
-                {r.status === 'PICKED' && (
+                {r.status === 'PICKED' && can('outbound.verify.execute') && (
                   <Link to={`/outbound/${r.id}/verify`}>复核</Link>
                 )}
               </Space>

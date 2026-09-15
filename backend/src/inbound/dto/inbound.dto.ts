@@ -152,8 +152,9 @@ export class ConfirmPutawayDto {
 }
 
 export class InboundOrderQueryDto {
+  @IsOptional()
   @IsUUID()
-  ownerId!: string;
+  ownerId?: string;
 
   @IsOptional() @IsString() status?: string;
   @IsOptional() @IsString() orderNo?: string;

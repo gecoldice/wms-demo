@@ -9,6 +9,7 @@ import {
   Query,
 } from '@nestjs/common';
 import { BillingService } from './billing.service';
+import { DataScopeService } from '../auth/data-scope.service';
 import {
   BindOrdersDto,
   BillableOrderQueryDto,
@@ -22,7 +23,10 @@ import {
 
 @Controller('billing')
 export class BillingController {
-  constructor(private readonly billing: BillingService) {}
+  constructor(
+    private readonly billing: BillingService,
+    private readonly dataScope: DataScopeService,
+  ) {}
 
   @Post('init')
   initFoundation() {
@@ -97,49 +101,62 @@ export class BillingController {
   // ---- 费用账单 / 自动计费 ----
   @Get('statements')
   listStatements(@Query() query: StatementQueryDto) {
-    return this.billing.listStatements(query);
+    return this.billing.listStatements(query, this.dataScope.ownerWhere(query.ownerId));
   }
 
   @Get('statements/:id')
-  getStatement(@Param('id') id: string) {
-    return this.billing.getStatement(id);
+  async getStatement(@Param('id') id: string) {
+    const res = await this.billing.getStatement(id);
+    this.dataScope.assertOwner(res.data.ownerId);
+    return res;
   }
 
   @Post('statements')
   createStatement(@Body() body: CreateStatementDto) {
+    this.dataScope.assertOwner(body.ownerId);
     return this.billing.createStatement(body);
   }
 
   @Post('statements/:id/bind-orders')
-  bindOrders(@Param('id') id: string, @Body() body: BindOrdersDto) {
+  async bindOrders(@Param('id') id: string, @Body() body: BindOrdersDto) {
+    await this.assertStatementOwner(id);
     return this.billing.bindOrders(id, body);
   }
 
   @Delete('statements/:statementId/orders/:bindingId')
-  unbindOrder(
+  async unbindOrder(
     @Param('statementId') statementId: string,
     @Param('bindingId') bindingId: string,
   ) {
+    await this.assertStatementOwner(statementId);
     return this.billing.unbindOrder(statementId, bindingId);
   }
 
   @Post('statements/:id/calculate')
-  calculate(@Param('id') id: string) {
+  async calculate(@Param('id') id: string) {
+    await this.assertStatementOwner(id);
     return this.billing.calculateStatement(id);
   }
 
   @Get('statements/:id/storage-preview')
-  previewStorage(@Param('id') id: string) {
+  async previewStorage(@Param('id') id: string) {
+    await this.assertStatementOwner(id);
     return this.billing.previewStorage(id);
   }
 
   @Post('statements/:id/confirm')
-  confirm(@Param('id') id: string) {
+  async confirm(@Param('id') id: string) {
+    await this.assertStatementOwner(id);
     return this.billing.confirmStatement(id);
   }
 
   @Get('billable-orders')
   listBillableOrders(@Query() query: BillableOrderQueryDto) {
-    return this.billing.listBillableOrders(query);
+    return this.billing.listBillableOrders(query, this.dataScope.ownerWhere(query.ownerId));
+  }
+
+  private async assertStatementOwner(id: string) {
+    const res = await this.billing.getStatement(id);
+    this.dataScope.assertOwner(res.data.ownerId);
   }
 }

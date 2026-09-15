@@ -3,26 +3,11 @@
  * Run: npx ts-node scripts/e2e-test1.ts
  */
 import { execSync } from 'child_process';
+import { api, login } from './http';
 
-const BASE = process.env.API_BASE ?? 'http://localhost:3000/api';
 const PSQL =
   process.env.PSQL_PATH ??
   'C:\\Program Files\\PostgreSQL\\16\\bin\\psql.exe';
-
-async function api<T>(
-  path: string,
-  method = 'GET',
-  body?: unknown,
-): Promise<T> {
-  const res = await fetch(`${BASE}${path}`, {
-    method,
-    headers: { 'Content-Type': 'application/json' },
-    body: body ? JSON.stringify(body) : undefined,
-  });
-  const text = await res.text();
-  if (!res.ok) throw new Error(`${method} ${path} -> ${res.status}: ${text}`);
-  return JSON.parse(text) as T;
-}
 
 function log(step: string, detail?: string) {
   console.log(`[${step}]${detail ? ' ' + detail : ''}`);
@@ -215,6 +200,7 @@ async function ensureMaster() {
 
 async function main() {
   console.log('=== docs/04 Test 1: Inbound -> Outbound ===\n');
+  await login();
   const ctx = await ensureMaster();
   await cleanupTestInventory(ctx.owner.id, 'M001');
 
@@ -339,6 +325,7 @@ async function main() {
   const pickTasks = allocated.data.pickTasks ?? [];
   if (!pickTasks.length) throw new Error('No pick tasks after allocate');
 
+  await login('picker_sj', 'picker123');
   await api(`/outbound-orders/${outOrder.id}/pick`, 'POST', {
     tasks: pickTasks.map((t) => ({
       pickTaskId: t.id,
@@ -346,8 +333,9 @@ async function main() {
       idempotencyKey: `pick-t1-${t.id}`,
     })),
   });
-  log('6', 'Picked 10');
+  log('6', 'Picked 10 (picker_sj)');
 
+  await login('verifier_sj', 'verifier123');
   await api(`/outbound-orders/${outOrder.id}/verify`, 'POST', {
     records: pickTasks.map((t) => ({
       pickTaskId: t.id,
@@ -355,8 +343,9 @@ async function main() {
       idempotencyKey: `verify-t1-${t.id}`,
     })),
   });
-  log('6', 'Verified 10');
+  log('6', 'Verified 10 (verifier_sj)');
 
+  await login();
   await api(`/outbound-orders/${outOrder.id}/confirm-ship`, 'POST', {});
   log('6', 'Ship confirmed');
 

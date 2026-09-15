@@ -9,6 +9,7 @@ import { createHash } from 'crypto';
 import { mkdir, writeFile } from 'fs/promises';
 import { join } from 'path';
 import { PrismaService } from '../prisma/prisma.module';
+import { DataScopeService } from '../auth/data-scope.service';
 import {
   CreateCompartmentDto,
   CreateLocationDto,
@@ -121,6 +122,7 @@ export class MasterService {
     private readonly prisma: PrismaService,
     private readonly companyLookup: CompanyLookupService,
     private readonly skuPack: SkuPackService,
+    private readonly dataScope: DataScopeService,
   ) {}
 
   // ---------- Region ----------
@@ -586,14 +588,21 @@ export class MasterService {
 
   // ---------- Owner ----------
   listOwners() {
-    return this.prisma.owner.findMany({ orderBy: { code: 'asc' } });
+    const ids = this.dataScope.allowedOwnerIds();
+    return this.prisma.owner.findMany({
+      where: ids ? { id: { in: ids } } : undefined,
+      orderBy: { code: 'asc' },
+    });
   }
 
-  getOwner(id: string) {
-    return this.findOwner(id);
+  async getOwner(id: string) {
+    const row = await this.findOwner(id);
+    this.dataScope.assertOwner(row.id);
+    return row;
   }
 
   createOwner(dto: CreateOwnerDto) {
+    this.dataScope.assertCanManageOwners();
     const { billingConfig, ...rest } = dto;
     return this.prisma.owner.create({
       data: {
@@ -605,6 +614,7 @@ export class MasterService {
 
   async updateOwner(id: string, dto: UpdateOwnerDto) {
     await this.findOwner(id);
+    this.dataScope.assertOwner(id);
     const { billingConfig, ...rest } = dto;
     return this.prisma.owner.update({
       where: { id },
@@ -619,6 +629,7 @@ export class MasterService {
 
   async deleteOwner(id: string) {
     await this.findOwner(id);
+    this.dataScope.assertCanManageOwners();
     const skuCount = await this.prisma.sku.count({ where: { ownerId: id } });
     if (skuCount > 0) {
       throw new BadRequestException('货主下存在 SKU，无法删除');
@@ -634,8 +645,9 @@ export class MasterService {
 
   // ---------- Supplier ----------
   listSuppliers(ownerId?: string, keyword?: string) {
-    const where: Prisma.SupplierWhereInput = {};
-    if (ownerId) where.ownerId = ownerId;
+    const where: Prisma.SupplierWhereInput = {
+      ...this.dataScope.ownerWhere(ownerId),
+    };
     const kw = keyword?.trim();
     if (kw) {
       where.OR = [
@@ -656,6 +668,7 @@ export class MasterService {
   }
 
   createSupplier(dto: CreateSupplierDto) {
+    this.dataScope.assertOwner(dto.ownerId);
     return this.prisma.supplier.create({
       data: dto,
       include: { owner: true },
@@ -664,6 +677,7 @@ export class MasterService {
 
   async createSupplierProfile(dto: CreateSupplierProfileDto) {
     const ownerId = dto.ownerId ?? (await this.defaultOwnerId());
+    this.dataScope.assertOwner(ownerId);
     const code = dto.code?.trim() || (await this.generateSupplierCode(ownerId));
     const existing = await this.prisma.supplier.findUnique({
       where: { ownerId_code: { ownerId, code } },
@@ -790,6 +804,7 @@ export class MasterService {
       include: { owner: true },
     });
     if (!row) throw new NotFoundException(`Supplier ${id} not found`);
+    this.dataScope.assertOwner(row.ownerId);
     return row;
   }
 
@@ -801,8 +816,9 @@ export class MasterService {
   }
 
   listCustomers(ownerId?: string, keyword?: string) {
-    const where: Prisma.CustomerWhereInput = {};
-    if (ownerId) where.ownerId = ownerId;
+    const where: Prisma.CustomerWhereInput = {
+      ...this.dataScope.ownerWhere(ownerId),
+    };
     const kw = keyword?.trim();
     if (kw) {
       where.OR = [
@@ -823,6 +839,8 @@ export class MasterService {
   }
 
   async createCustomerProfile(dto: CreateCustomerProfileDto) {
+    if (dto.ownerId) this.dataScope.assertOwner(dto.ownerId);
+    else this.dataScope.assertCanManageOwners();
     return this.prisma.$transaction(async (tx) => {
       let ownerId = dto.ownerId;
       let code = dto.code?.trim();
@@ -878,10 +896,15 @@ export class MasterService {
   }
 
   private async defaultOwnerId() {
-    const owner = await this.prisma.owner.findFirst({ orderBy: { code: 'asc' } });
+    const ids = this.dataScope.allowedOwnerIds();
+    const owner = await this.prisma.owner.findFirst({
+      where: ids ? { id: { in: ids } } : undefined,
+      orderBy: { code: 'asc' },
+    });
     if (!owner) {
       throw new BadRequestException('系统中尚无客户/货主，请先在客户档案中创建客户');
     }
+    this.dataScope.assertOwner(owner.id);
     return owner.id;
   }
 
@@ -987,13 +1010,15 @@ export class MasterService {
   private async findCustomer(id: string) {
     const row = await this.prisma.customer.findUnique({ where: { id } });
     if (!row) throw new NotFoundException(`Customer ${id} not found`);
+    this.dataScope.assertOwner(row.ownerId);
     return row;
   }
 
   // ---------- SKU ----------
   listSkus(query?: SkuQueryDto) {
-    const where: Prisma.SkuWhereInput = {};
-    if (query?.ownerId) where.ownerId = query.ownerId;
+    const where: Prisma.SkuWhereInput = {
+      ...this.dataScope.ownerWhere(query?.ownerId),
+    };
     if (query?.materialNo) where.materialNo = { contains: query.materialNo, mode: 'insensitive' };
     if (query?.companyMaterialNo) {
       where.companyMaterialNo = { contains: query.companyMaterialNo, mode: 'insensitive' };
@@ -1043,6 +1068,7 @@ export class MasterService {
   }
 
   async createSku(dto: CreateSkuDto) {
+    this.dataScope.assertOwner(dto.ownerId);
     const { dgAttributes, companyMaterialNo, extendedAttributes, packLevels, ...rest } = dto;
     const dg = dgToPrisma(dgAttributes);
     const cmNo = companyMaterialNo?.trim() || dto.materialNo;
@@ -1176,6 +1202,7 @@ export class MasterService {
       },
     });
     if (!row) throw new NotFoundException(`SKU ${id} not found`);
+    this.dataScope.assertOwner(row.ownerId);
     return row;
   }
 

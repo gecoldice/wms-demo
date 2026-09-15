@@ -46,13 +46,22 @@ export const PERMISSION_DEFS: PermissionDef[] = [
   // 出库
   { code: 'outbound.order.view', name: '查看出库订单', module: 'outbound', action: 'view', sortOrder: 1 },
   { code: 'outbound.order.create', name: '创建出库订单', module: 'outbound', action: 'create', sortOrder: 2 },
-  { code: 'outbound.pick.execute', name: '拣货执行', module: 'outbound', action: 'execute', sortOrder: 3 },
-  { code: 'pick.route.plan', name: '拣货路径规划', module: 'outbound', action: 'plan', sortOrder: 4 },
+  { code: 'outbound.allocate.execute', name: '执行分配', module: 'outbound', action: 'execute', sortOrder: 3 },
+  { code: 'outbound.pick.execute', name: '拣货执行', module: 'outbound', action: 'execute', sortOrder: 4 },
+  { code: 'outbound.verify.execute', name: '出库复核', module: 'outbound', action: 'execute', sortOrder: 5 },
+  { code: 'outbound.ship.confirm', name: '确认发运', module: 'outbound', action: 'execute', sortOrder: 6 },
+  { code: 'pick.route.plan', name: '拣货路径规划', module: 'outbound', action: 'plan', sortOrder: 7 },
 
   // 库存
   { code: 'inventory.view', name: '查看库存', module: 'inventory', action: 'view', sortOrder: 1 },
   { code: 'inventory.adjust', name: '库存调整', module: 'inventory', action: 'edit', sortOrder: 2 },
-  { code: 'inventory.freeze', name: '冻结/解冻', module: 'inventory', action: 'freeze', sortOrder: 3 },
+  { code: 'inventory.freeze', name: '冻结库存', module: 'inventory', action: 'freeze', sortOrder: 3 },
+  { code: 'inventory.unfreeze', name: '解冻库存', module: 'inventory', action: 'unfreeze', sortOrder: 4 },
+  { code: 'attachment.upload', name: '上传附件', module: 'attachment', action: 'upload', sortOrder: 1 },
+  { code: 'attachment.view', name: '查看附件', module: 'attachment', action: 'view', sortOrder: 2 },
+  { code: 'task.view', name: '查看作业任务', module: 'task', action: 'view', sortOrder: 1 },
+  { code: 'task.claim', name: '领取作业任务', module: 'task', action: 'claim', sortOrder: 2 },
+  { code: 'todo.view', name: '查看作业待办', module: 'task', action: 'view', sortOrder: 3 },
   { code: 'stocktake.create', name: '创建盘点', module: 'inventory', action: 'create', sortOrder: 4 },
   { code: 'stocktake.execute', name: '盘点执行', module: 'inventory', action: 'execute', sortOrder: 5 },
   { code: 'stocktake.approve', name: '盘点审批', module: 'inventory', action: 'approve', sortOrder: 6 },
@@ -78,7 +87,7 @@ export interface RoleTemplate {
   description: string;
   clientTypes: string[];
   permissions: string[] | '*';
-  scopeType?: 'ALL' | 'WAREHOUSE';
+  scopeType?: 'ALL' | 'WAREHOUSE' | 'OWNER';
 }
 
 /** 角色模板 — 参照 §5.1 */
@@ -89,6 +98,7 @@ export const ROLE_TEMPLATES: RoleTemplate[] = [
     description: '全部权限 + 系统管理',
     clientTypes: ['PC'],
     permissions: '*',
+    scopeType: 'ALL',
   },
   {
     code: 'WAREHOUSE_MANAGER',
@@ -99,8 +109,10 @@ export const ROLE_TEMPLATES: RoleTemplate[] = [
       'inbound.order.view', 'inbound.order.create', 'inbound.order.submit', 'inbound.order.cancel',
       'inbound.receive.execute', 'inbound.putaway.execute', 'inbound.putaway.override',
       'inbound.iqc.execute', 'inbound.exception.approve',
-      'outbound.order.view', 'outbound.order.create', 'outbound.pick.execute', 'pick.route.plan',
-      'inventory.view', 'inventory.adjust', 'inventory.freeze',
+      'outbound.order.view', 'outbound.order.create', 'outbound.allocate.execute',
+      'outbound.pick.execute', 'outbound.verify.execute', 'outbound.ship.confirm', 'pick.route.plan',
+      'inventory.view', 'inventory.adjust', 'inventory.freeze', 'inventory.unfreeze',
+      'attachment.upload', 'attachment.view', 'task.view', 'task.claim', 'todo.view',
       'stocktake.create', 'stocktake.execute', 'stocktake.approve',
       'appointment.view', 'appointment.approve', 'appointment.cert.approve',
       'gate.release.approve', 'vehicle.inspect.execute', 'gate.release.execute',
@@ -120,8 +132,10 @@ export const ROLE_TEMPLATES: RoleTemplate[] = [
       'inbound.order.view', 'inbound.order.create', 'inbound.order.submit',
       'inbound.receive.execute', 'inbound.putaway.execute', 'inbound.putaway.override',
       'inbound.iqc.execute', 'inbound.exception.approve',
-      'outbound.order.view', 'outbound.pick.execute',
-      'inventory.view', 'inventory.freeze',
+      'outbound.order.view', 'outbound.allocate.execute', 'outbound.pick.execute',
+      'outbound.verify.execute', 'outbound.ship.confirm',
+      'inventory.view', 'inventory.freeze', 'inventory.unfreeze',
+      'attachment.upload', 'attachment.view', 'task.view', 'task.claim', 'todo.view',
       'stocktake.create', 'stocktake.execute', 'stocktake.approve',
       'appointment.view', 'appointment.approve', 'gate.release.approve',
       'workflow.task.view', 'workflow.task.approve',
@@ -136,9 +150,10 @@ export const ROLE_TEMPLATES: RoleTemplate[] = [
     clientTypes: ['PC'],
     permissions: [
       'inbound.order.view', 'inbound.order.create', 'inbound.order.submit',
-      'outbound.order.view', 'outbound.order.create', 'pick.route.plan',
+      'outbound.order.view', 'outbound.order.create', 'outbound.allocate.execute', 'pick.route.plan',
       'appointment.view', 'appointment.approve',
       'inventory.view', 'report.inventory.view', 'report.kpi.view',
+      'attachment.view', 'todo.view',
     ],
     scopeType: 'WAREHOUSE',
   },
@@ -150,6 +165,8 @@ export const ROLE_TEMPLATES: RoleTemplate[] = [
     permissions: [
       'inbound.order.view', 'inbound.receive.execute', 'inbound.putaway.execute',
       'inbound.exception.create', 'inbound.iqc.execute',
+      'inventory.view', 'attachment.upload', 'attachment.view',
+      'task.view', 'task.claim', 'todo.view',
     ],
     scopeType: 'WAREHOUSE',
   },
@@ -158,7 +175,11 @@ export const ROLE_TEMPLATES: RoleTemplate[] = [
     name: '拣货员',
     description: 'PDA 拣货',
     clientTypes: ['PDA'],
-    permissions: ['outbound.order.view', 'outbound.pick.execute'],
+    permissions: [
+      'outbound.order.view', 'outbound.pick.execute', 'outbound.allocate.execute',
+      'pick.route.plan', 'inventory.view',
+      'attachment.view', 'task.view', 'task.claim', 'todo.view',
+    ],
     scopeType: 'WAREHOUSE',
   },
   {
@@ -166,8 +187,47 @@ export const ROLE_TEMPLATES: RoleTemplate[] = [
     name: '质检员',
     description: '质检清单确认',
     clientTypes: ['PC', 'PDA'],
-    permissions: ['inbound.iqc.execute', 'inbound.order.view', 'inbound.exception.create'],
+    permissions: [
+      'inbound.iqc.execute', 'inbound.order.view', 'inbound.exception.create',
+      'inventory.view', 'inventory.freeze', 'inventory.unfreeze',
+      'attachment.upload', 'attachment.view',
+      'task.view', 'task.claim', 'todo.view',
+    ],
     scopeType: 'WAREHOUSE',
+  },
+  {
+    code: 'VERIFIER',
+    name: '复核员',
+    description: '出库复核（与拣货职责分离）',
+    clientTypes: ['PC', 'PDA'],
+    permissions: [
+      'outbound.order.view', 'outbound.verify.execute', 'inventory.view',
+      'attachment.view', 'task.view', 'task.claim', 'todo.view',
+    ],
+    scopeType: 'WAREHOUSE',
+  },
+  {
+    code: 'OWNER_VIEWER',
+    name: '货主只读',
+    description: '仅查本货主库存与单据',
+    clientTypes: ['PC'],
+    permissions: [
+      'inbound.order.view', 'outbound.order.view', 'inventory.view',
+      'master.sku.view', 'attachment.view', 'todo.view',
+    ],
+    scopeType: 'OWNER',
+  },
+  {
+    code: 'OWNER_PLANNER',
+    name: '货主计划员',
+    description: '本货主建单与只读库存',
+    clientTypes: ['PC'],
+    permissions: [
+      'inbound.order.view', 'inbound.order.create',
+      'outbound.order.view', 'outbound.order.create',
+      'inventory.view', 'master.sku.view', 'attachment.view', 'todo.view',
+    ],
+    scopeType: 'OWNER',
   },
   {
     code: 'GATE_KEEPER',
@@ -177,6 +237,7 @@ export const ROLE_TEMPLATES: RoleTemplate[] = [
     permissions: [
       'appointment.view', 'appointment.cert.approve',
       'vehicle.inspect.execute', 'gate.release.execute',
+      'todo.view',
     ],
     scopeType: 'WAREHOUSE',
   },
@@ -201,6 +262,7 @@ export const ROLE_TEMPLATES: RoleTemplate[] = [
       'report.inventory.view', 'report.kpi.view',
       'gate.release.approve', 'inventory.adjust', 'stocktake.approve',
       'workflow.task.view', 'workflow.task.approve',
+      'todo.view',
     ],
     scopeType: 'ALL',
   },
@@ -352,6 +414,7 @@ export const MENU_DEFS: Array<{
       { key: 'putaway', name: '上架任务', path: '/putaway', permissionCode: 'inbound.putaway.execute' },
       { key: 'pda-receive', name: 'PDA收货', path: '/pda/receive', permissionCode: 'inbound.receive.execute' },
       { key: 'outbound', name: '出库', path: '/outbound', permissionCode: 'outbound.order.view' },
+      { key: 'outbound-verify', name: '出库复核', path: '/outbound', permissionCode: 'outbound.verify.execute' },
       { key: 'inventory-query', name: '实时库存', path: '/inventory/query', permissionCode: 'inventory.view' },
       { key: 'inventory-adjust', name: '盘点调账', path: '/inventory/adjust', permissionCode: 'inventory.adjust' },
       { key: 'stocktake', name: '盘点作业', path: '/stocktake', permissionCode: 'stocktake.execute' },
@@ -420,10 +483,10 @@ export async function seedAuth(prisma: PrismaClient) {
       });
     }
 
-    if (tpl.scopeType === 'ALL') {
+    if (tpl.scopeType) {
       await prisma.roleDataScope.deleteMany({ where: { roleId: role.id } });
       await prisma.roleDataScope.create({
-        data: { roleId: role.id, scopeType: 'ALL' },
+        data: { roleId: role.id, scopeType: tpl.scopeType },
       });
     }
   }
@@ -456,14 +519,21 @@ export async function seedAuth(prisma: PrismaClient) {
   // Demo supervisor user
   const supervisorRole = await prisma.role.findUnique({ where: { code: 'WAREHOUSE_SUPERVISOR' } });
   const supervisorHash = await bcrypt.hash('super123', 10);
+  const sjWarehouse = await prisma.warehouse.findFirst({ where: { code: 'SJ' } });
   const supervisor = await prisma.user.upsert({
     where: { username: 'supervisor' },
-    update: { displayName: '仓库主管', passwordHash: supervisorHash, isActive: true },
+    update: {
+      displayName: '仓库主管',
+      passwordHash: supervisorHash,
+      isActive: true,
+      warehouseId: sjWarehouse?.id ?? undefined,
+    },
     create: {
       username: 'supervisor',
       displayName: '仓库主管',
       passwordHash: supervisorHash,
       isActive: true,
+      warehouseId: sjWarehouse?.id ?? null,
     },
   });
   if (supervisorRole) {
@@ -473,6 +543,8 @@ export async function seedAuth(prisma: PrismaClient) {
       create: { userId: supervisor.id, roleId: supervisorRole.id },
     });
   }
+
+  await seedDemoScopedUsers(prisma);
 
   // Workflow definitions WF-01 ~ WF-08
   for (const wf of WORKFLOW_DEFS) {
@@ -528,7 +600,80 @@ export async function seedAuth(prisma: PrismaClient) {
     }
   }
 
-  console.log(`Auth seed: ${PERMISSION_DEFS.length} permissions, ${ROLE_TEMPLATES.length} roles, ${WORKFLOW_DEFS.length} workflows, admin/supervisor users`);
+  console.log(`Auth seed: ${PERMISSION_DEFS.length} permissions, ${ROLE_TEMPLATES.length} roles, ${WORKFLOW_DEFS.length} workflows, demo SJ/owner users`);
+}
+
+async function seedDemoScopedUsers(prisma: PrismaClient) {
+  const sj = await prisma.warehouse.findFirst({ where: { code: 'SJ' } });
+  const ownerA = await prisma.owner.upsert({
+    where: { code: 'DEMO01' },
+    update: { name: '华东精细化工' },
+    create: { code: 'DEMO01', name: '华东精细化工', defaultGoodsStatus: 'PENDING_QC' },
+  });
+  const ownerB = await prisma.owner.upsert({
+    where: { code: 'C0001' },
+    update: { name: '上海维家科技' },
+    create: { code: 'C0001', name: '上海维家科技', defaultGoodsStatus: 'PENDING_QC' },
+  });
+
+  const accounts: Array<{
+    username: string;
+    displayName: string;
+    password: string;
+    roleCode: string;
+    ownerIds?: string[];
+  }> = [
+    { username: 'planner_sj', displayName: '松江计划员', password: 'planner123', roleCode: 'PLANNER' },
+    { username: 'receiver_sj', displayName: '松江收货员', password: 'receiver123', roleCode: 'RECEIVER' },
+    { username: 'picker_sj', displayName: '松江拣货员', password: 'picker123', roleCode: 'PICKER' },
+    { username: 'iqc_sj', displayName: '松江质检员', password: 'iqc123', roleCode: 'IQC' },
+    { username: 'verifier_sj', displayName: '松江复核员', password: 'verifier123', roleCode: 'VERIFIER' },
+    {
+      username: 'owner_weijia',
+      displayName: '货主维家',
+      password: 'owner123',
+      roleCode: 'OWNER_PLANNER',
+      ownerIds: [ownerB.id],
+    },
+    {
+      username: 'owner_hdjx',
+      displayName: '货主华东精细',
+      password: 'owner123',
+      roleCode: 'OWNER_PLANNER',
+      ownerIds: [ownerA.id],
+    },
+  ];
+
+  for (const acc of accounts) {
+    const role = await prisma.role.findUnique({ where: { code: acc.roleCode } });
+    if (!role) continue;
+    const passwordHash = await bcrypt.hash(acc.password, 10);
+    const user = await prisma.user.upsert({
+      where: { username: acc.username },
+      update: {
+        displayName: acc.displayName,
+        passwordHash,
+        isActive: true,
+        warehouseId: sj?.id ?? undefined,
+      },
+      create: {
+        username: acc.username,
+        displayName: acc.displayName,
+        passwordHash,
+        isActive: true,
+        warehouseId: sj?.id ?? null,
+      },
+    });
+    await prisma.userRole.deleteMany({ where: { userId: user.id } });
+    await prisma.userRole.create({ data: { userId: user.id, roleId: role.id } });
+    await prisma.ownerDataScope.deleteMany({ where: { userId: user.id } });
+    if (acc.ownerIds?.length) {
+      await prisma.ownerDataScope.createMany({
+        data: acc.ownerIds.map((ownerId) => ({ userId: user.id, ownerId })),
+        skipDuplicates: true,
+      });
+    }
+  }
 }
 
 async function seedMenusFixed(

@@ -1,20 +1,20 @@
 # CONC-20260914 多租户隔离 / RBAC 修复方案
 
-> **本 PR 仅方案、不含功能修复。**  
-> 调查基线：`origin/master` @ `0a0e893`（本地与远程一致；仓库内无 `test-reports`）。  
+> **状态：功能修复已实施（本分支 / PR）。**  
+> 调查基线：`origin/master` @ `0a0e893`。  
 > 并发测试：`runId=CONC-20260914-221928`（松江仓 SJ，七角色）。  
-> 状态：待实现。实现须另开功能 PR。
+> 本文件保留原调查与方案，文末 §10 记录实现差异与剩余风险。
 
 ---
 
 ## 0. 结论摘要
 
-| 级别 | 问题 | 根因（已核实） | 建议 |
-|------|------|----------------|------|
-| **P0** | 货主门户双向越权读写 | `dataScopes` / `ownerDataScopes` 只装配、从不执行；业务 API 未挂 JWT | 全局鉴权 + 强制 owner scope |
-| **P1** | IQC / PICKER / RECEIVER / VERIFIER 权限缺口 | `seed-auth.ts` 角色模板与权限码表不完整；`VERIFIER` 仅 legacy 空壳 | 补权限码 + 角色矩阵 + 种子账号 |
-| **P1** | 出库复核 SoD 无法闭环 | 远程 master **尚未实现**「拣货与复核须为不同人员」；且无可用复核员种子 | 实现 SoD + 种子 `verifier_sj` |
-| **P2** | 冷冻 SKU 上架常温仓间 400 | 业务拦截正确（或测试环境已加校验）；SJ 种子只有常温仓间 | **不要绕过**；文档化 + 可选种子冷冻仓间 |
+| 级别 | 问题 | 根因（已核实） | 实施结果 |
+|------|------|----------------|----------|
+| **P0** | 货主门户双向越权读写 | `dataScopes` / `ownerDataScopes` 只装配、从不执行；业务 API 未挂 JWT | **已关闭**：全局 JWT + `assertOwnerAccess` / `ownerWhere`；跨货主 403；省略 ownerId 强制本货主；GET owners / 按 id 取单 IDOR 防护；禁止 `*` skipOwnerFilter；ADMIN 显式 `ALL` |
+| **P1** | IQC / PICKER / RECEIVER / VERIFIER 权限缺口 | `seed-auth.ts` 角色模板与权限码表不完整；`VERIFIER` 仅 legacy 空壳 | **已落地**：补权限码 + 矩阵 + `verifier_sj` / `owner_weijia` / `owner_hdjx` 等种子账号 |
+| **P1** | 出库复核 SoD 无法闭环 | 远程 master **尚未实现**「拣货与复核须为不同人员」；且无可用复核员种子 | **已落地**：verify 取 JWT actor；同人 403「拣货与复核须为不同人员」；`WMS_SOD_PICK_VERIFY` 可关 |
+| **P2** | 冷冻 SKU 上架常温仓间 400 | 远程 master 原无温控比对；SJ 种子只有常温仓间 | **保持拦截**：`assertTemperatureMatch` 文案「温控不匹配」；`seed-demo` 可选 `A1-FRZ` |
 
 **范围外（一笔带过）：** 盘点过账/发运用户已跳过审批；子 Bot localhost 环境问题；本机缺 Playwright。
 
@@ -468,24 +468,63 @@ WHERE (order_no LIKE 'ISO-LEAK-%' OR order_no LIKE 'CONC-ISO-LEAK-%')
 
 ## 8. 实现 PR 可执行步骤（给后续 Agent / 开发）
 
-1. 从本方案分支之后的 `master` 开功能分支（不要在本方案 PR 里改业务代码）。
-2. 实现 `resolveEffectiveScope` + `assertOwnerAccess`；全局 `JwtAuthGuard`；业务 Controller 补权限码。
-3. 按 §3 改 `PERMISSION_DEFS` / `ROLE_TEMPLATES` / 种子用户；`ADMIN` 写 `ALL`；`VERIFIER` 进入模板。
-4. 实现 SoD（§4）与 PDA 按钮可见性。
-5. 温控：文档 + 可选冷冻仓间种子；不关闭校验。
-6. 业务 API 客户端全部带 token。
-7. 跑 §7 用例（建议 `backend/scripts/e2e-isolation.ts`，Playwright 非必须）。
-8. 发布前执行 §6.1 清理 `ISO-LEAK-*`，并修现有无 token e2e。
-9. 功能 PR 标题/正文标明「实现 CONC-20260914 方案」并回链本文。
+1. ~~从本方案分支之后的 `master` 开功能分支~~ → **已在方案同一分支实施**（用户批准后不另开 PR）。
+2. ~~实现 `resolveEffectiveScope` + `assertOwnerAccess`；全局 `JwtAuthGuard`；业务 Controller 补权限码。~~ **已完成。**
+3. ~~按 §3 改 `PERMISSION_DEFS` / `ROLE_TEMPLATES` / 种子用户。~~ **已完成。**
+4. ~~实现 SoD（§4）与 PDA 按钮可见性。~~ **已完成。**
+5. ~~温控：文档 + 可选冷冻仓间种子。~~ **已完成。**
+6. ~~业务 API 客户端全部带 token。~~ **已完成。**
+7. 跑 §7 用例（`backend/scripts/e2e-isolation.ts`）。**单测已跑通；HTTP 隔离 e2e 因本环境无 Postgres/Docker 未对活库执行，见 §10。**
+8. 发布前执行 §6.1 清理 `ISO-LEAK-*`，并先 seed 再切 Guard。
+9. 功能 PR 标明「实现 CONC-20260914 方案」并回链本文。
 
 ---
 
-## 9. 本 PR 范围声明
+## 9. 本 PR 范围声明（历史：方案阶段）
 
-| 包含 | 不包含 |
-|------|--------|
-| 本调查结论与分层修复方案 | 任何 NestJS / Prisma / React **功能代码** |
-| 权限矩阵、seed 账号建议、SQL 清理思路 | 真正改 `seed-auth.ts` 或加 Guard |
-| 可执行验收表 | 新的自动化测试文件 |
+原方案 PR 仅文档。功能代码已在同分支落地，见 §10。
 
-**完成标准（本 PR）：** 方案可执行、验收用例可抄、已标明「仅方案、不含功能修复」。
+---
+
+## 10. 功能修复已实施 — 实现说明与剩余风险
+
+### 10.1 已落地
+
+| 项 | 实现要点 |
+|----|----------|
+| 全局鉴权 | `AppModule` 注册 `JwtAuthGuard` + `PermissionsGuard`；`@Public()` 仅 login / health |
+| 数据范围 | `backend/src/auth/data-scope.ts` + 请求级 `DataScopeService`（注入 `REQUEST`，不用 ALS） |
+| `*` vs ALL | `resolveEffectiveScope` **不**把 `*` 当 ALL；无 scope → 拒绝；ADMIN seed 写 `scopeType: ALL` |
+| 列表 | 显式他货主 403「超出货主数据范围」；省略 ownerId → `{ in: allowed }` |
+| IDOR | 出入库/SKU/货主/预约/盘点/计费单按资源 `ownerId` 再 `assertOwner` |
+| 库存查询 DTO | `ownerId` 改为可选，以便省略时强制本货主 |
+| Billing | Service 保持单例（`OnModuleInit`）；scope 在 Controller 注入 |
+| Seed | 权限码、IQC/PICKER/RECEIVER/VERIFIER/OWNER_*；demo 账号见 §3.4 |
+| SoD | `verify` 用 JWT `actorId`；`WMS_SOD_PICK_VERIFY!=='false'` 默认开；PDA/PC 无 `outbound.verify.execute` 不展示复核按钮 |
+| 温控 | `assertTemperatureMatch`；`docs/03-流程与状态机.md`；`seed-demo` 可选 `A1-FRZ` |
+| 前端/e2e | 业务 `api.ts` 走 `apiRequest`；脚本 `scripts/http.ts` login 后带 Bearer；`e2e-test1` 拣货 `picker_sj` / 复核 `verifier_sj` |
+
+### 10.2 相对方案的细节调整（可接受）
+
+1. **未用 ALS / DataScopeGuard**，改为请求级 Service，业务层显式调用（避免漏挂 Guard 又漏过滤）。
+2. **WAREHOUSE 角色**不限制货主（3PL 仓内作业），与方案 §2.3 一致；仓库 ID 交集未在所有查询强制注入（作业仍以 owner 为主）。
+3. **`/mini` `/gate`** 现随全局 JWT 需 token。微信小程序/道闸对接尚未落地，未标 `@Public()`，避免预约 IDOR；对接时再发专用凭证。
+4. **附件/任务中心**仍无独立模块：权限码已注册并授给角色，接口落地后再挂 `@RequirePermissions`。
+5. **货主下拉**依赖后端 `GET /owners` 过滤，前端未再解析 `dataScopes`（效果等价）。
+
+### 10.3 测试
+
+| 测试 | 结果 |
+|------|------|
+| `npm run test:unit`（data-scope + location-rules） | **已通过**（本环境） |
+| `npx tsc --noEmit`（backend） | **已通过**（本环境） |
+| `npm run test:e2e-isolation` | **本 Cloud Agent 环境无 Docker/Postgres/监听中的 API，未对活库执行。** 脚本已覆盖 I-01～I-11、I-20、I-24、I-25 及 IDOR。发布前在有 seed 的环境跑。 |
+
+### 10.4 剩余风险 / 发布 checklist
+
+- **必须重跑 `prisma db seed`**（会 `deleteMany` 角色权限）后再回归；不要把货主测试号绑 ADMIN。
+- 清理历史 `ISO-LEAK-*` / `CONC-ISO-LEAK-*`（§6.1），**不要**写进每次 seed。
+- JWT secret 仍为开发默认值（非本次）。
+- 计费除 statements 外的报价/成本价接口未挂 owner 码（无独立 billing 权限码）；已登录用户仍可调，但 statements 已 scope。
+- 采购物料 `getMaterial` / 分类已按 id 断言；列表走 `defaultOwnerId()`（门户仅见本货主默认货主）。
+- 上线后若 mini/gate 客户端无 token 会 401，需另发对接方案。

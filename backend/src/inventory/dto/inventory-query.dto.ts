@@ -9,8 +9,9 @@ import {
 } from 'class-validator';
 
 export class InventoryQueryDto {
+  @IsOptional()
   @IsUUID()
-  ownerId!: string;
+  ownerId?: string;
 
   @IsOptional() @IsString() customerOrderNo?: string;
   @IsOptional() @IsString() ownerMaterialNo?: string;
@@ -48,8 +49,9 @@ export class InventoryQueryDto {
 }
 
 export class InventoryTransactionsQueryDto {
+  @IsOptional()
   @IsUUID()
-  ownerId!: string;
+  ownerId?: string;
 
   @IsOptional() @IsUUID() inventoryId?: string;
   @IsOptional() @IsString() txnType?: string;

@@ -1,11 +1,14 @@
 ﻿import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Inject,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { DataScopeService } from '../auth/data-scope.service';
+import { isPickVerifySodEnabled } from '../auth/data-scope';
 import { PrismaService } from '../prisma/prisma.module';
 import {
   INVENTORY_SERVICE,
@@ -65,11 +68,13 @@ export class OutboundService {
     @Inject(INVENTORY_SERVICE)
     private readonly inventory: InventoryService,
     private readonly goodsStatus: GoodsStatusValidator,
+    private readonly dataScope: DataScopeService,
   ) {}
 
   async listOrders(ownerId?: string, status?: string) {
-    const where: Prisma.OutboundOrderWhereInput = {};
-    if (ownerId) where.ownerId = ownerId;
+    const where: Prisma.OutboundOrderWhereInput = {
+      ...this.dataScope.ownerWhere(ownerId),
+    };
     if (status) where.status = status;
     const rows = await this.prisma.outboundOrder.findMany({
       where,
@@ -86,8 +91,9 @@ export class OutboundService {
   async queryOrders(dto: OutboundOrderQueryDto) {
     const page = dto.page ?? 1;
     const pageSize = Math.min(dto.pageSize ?? 20, 200);
-    const where: Prisma.OutboundOrderWhereInput = {};
-    if (dto.ownerId) where.ownerId = dto.ownerId;
+    const where: Prisma.OutboundOrderWhereInput = {
+      ...this.dataScope.ownerWhere(dto.ownerId),
+    };
     if (dto.status) where.status = dto.status;
     if (dto.orderNo) where.orderNo = { contains: dto.orderNo };
     if (dto.customerOrderNo) where.customerOrderNo = dto.customerOrderNo;
@@ -127,6 +133,7 @@ export class OutboundService {
   }
 
   async createOrder(dto: CreateOutboundOrderDto) {
+    this.dataScope.assertOwner(dto.ownerId);
     const owner = await this.prisma.owner.findUnique({
       where: { id: dto.ownerId },
     });
@@ -468,6 +475,7 @@ export class OutboundService {
 
   async pick(id: string, dto: PickOutboundDto) {
     const order = await this.getOrderOrThrow(id);
+    dto.operatorId = this.dataScope.actorId();
     this.assertStatus(
       order,
       [
@@ -696,6 +704,19 @@ export class OutboundService {
     if (!dto.records?.length) {
       throw new BadRequestException('复核记录不能为空');
     }
+    const verifierId = this.dataScope.actorId();
+    dto.operatorId = verifierId;
+    if (isPickVerifySodEnabled()) {
+      const pickerIds = new Set(
+        order.pickTasks
+          .filter((t) => t.status === PickTaskStatus.PICKED)
+          .map((t) => t.operatorId)
+          .filter((id): id is string => !!id),
+      );
+      if (pickerIds.has(verifierId)) {
+        throw new ForbiddenException('拣货与复核须为不同人员');
+      }
+    }
 
     await this.prisma.$transaction(async (tx) => {
       for (const rec of dto.records) {
@@ -828,8 +849,8 @@ export class OutboundService {
   async listExceptions(ownerId?: string, handleStatus?: string) {
     const where: Prisma.WmsExceptionWhereInput = {
       refType: OUTBOUND_REF_TYPE,
+      ...this.dataScope.ownerWhere(ownerId),
     };
-    if (ownerId) where.ownerId = ownerId;
     if (handleStatus) where.handleStatus = handleStatus;
     const rows = await this.prisma.wmsException.findMany({
       where,
@@ -842,6 +863,7 @@ export class OutboundService {
   async handleException(id: string, dto: HandleOutboundExceptionDto) {
     const ex = await this.prisma.wmsException.findUnique({ where: { id } });
     if (!ex) throw new NotFoundException('异常记录不存在');
+    this.dataScope.assertOwner(ex.ownerId);
 
     const updated = await this.prisma.wmsException.update({
       where: { id },
@@ -934,7 +956,9 @@ export class OutboundService {
   }
 
   private async getOrderOrThrow(id: string) {
-    return this.loadOrder(id);
+    const order = await this.loadOrder(id);
+    this.dataScope.assertOwner(order.ownerId);
+    return order;
   }
 
   private assertStatus(

@@ -37,6 +37,7 @@ import {
   type Sku,
   type Warehouse,
 } from '../master/api';
+import { useAuth } from '../../auth/AuthContext';
 import { outboundApi, type OutboundOrder, type WmsException } from './api';
 import { MaterialLinesTab } from '../procurement';
 
@@ -79,6 +80,7 @@ const EXCEPTION_LABEL: Record<string, string> = {
 };
 
 export default function OutboundListPage() {
+  const { can } = useAuth();
   const [owners, setOwners] = useState<Owner[]>([]);
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
@@ -269,13 +271,17 @@ export default function OutboundListPage() {
           )}
           {r.status === 'PICKED' && (
             <>
-              <Link to={`/outbound/${r.id}/verify`}>
-                <VerifyActionButton title="复核" />
-              </Link>
-              <ShipButton title="直接出库" onClick={() => orderAction(r.id, 'confirmShip')} />
+              {can('outbound.verify.execute') && (
+                <Link to={`/outbound/${r.id}/verify`}>
+                  <VerifyActionButton title="复核" />
+                </Link>
+              )}
+              {can('outbound.ship.confirm') && (
+                <ShipButton title="直接出库" onClick={() => orderAction(r.id, 'confirmShip')} />
+              )}
             </>
           )}
-          {r.status === 'VERIFIED' && (
+          {r.status === 'VERIFIED' && can('outbound.ship.confirm') && (
             <ShipButton title="确认出库" onClick={() => orderAction(r.id, 'confirmShip')} />
           )}
         </Space>

@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.module';
+import { type OwnerWhere } from '../auth/data-scope';
 import { BillingEngineService } from './billing-engine.service';
 import { BillingStorageService } from './billing-storage.service';
 import {
@@ -295,9 +296,8 @@ export class BillingService implements OnModuleInit {
     return { data: created };
   }
 
-  async listStatements(query: StatementQueryDto) {
-    const where: Prisma.BillingStatementWhereInput = {};
-    if (query.ownerId) where.ownerId = query.ownerId;
+  async listStatements(query: StatementQueryDto, ownerWhere: OwnerWhere = {}) {
+    const where: Prisma.BillingStatementWhereInput = { ...ownerWhere };
     if (query.customerId) where.customerId = query.customerId;
     if (query.status) where.status = query.status;
     if (query.keyword) {
@@ -658,7 +658,7 @@ export class BillingService implements OnModuleInit {
     return { data: updated };
   }
 
-  async listBillableOrders(query: BillableOrderQueryDto) {
+  async listBillableOrders(query: BillableOrderQueryDto, ownerWhere: OwnerWhere = {}) {
     const billableInboundStatuses = ['RECEIVED', 'PUTAWAY_DONE', 'COMPLETED', 'CLOSED'];
     const billableOutboundStatuses = ['PICKED', 'VERIFIED', 'SHIPPED', 'COMPLETED', 'CLOSED'];
 
@@ -674,8 +674,7 @@ export class BillingService implements OnModuleInit {
     }> = [];
 
     if (!query.orderType || query.orderType === 'INBOUND') {
-      const where: Prisma.InboundOrderWhereInput = {};
-      if (query.ownerId) where.ownerId = query.ownerId;
+      const where: Prisma.InboundOrderWhereInput = { ...ownerWhere };
       if (query.status) where.status = query.status;
       else where.status = { in: billableInboundStatuses };
       if (query.keyword) where.orderNo = { contains: query.keyword };
@@ -705,8 +704,7 @@ export class BillingService implements OnModuleInit {
     }
 
     if (!query.orderType || query.orderType === 'OUTBOUND') {
-      const where: Prisma.OutboundOrderWhereInput = {};
-      if (query.ownerId) where.ownerId = query.ownerId;
+      const where: Prisma.OutboundOrderWhereInput = { ...ownerWhere };
       if (query.customerId) where.customerId = query.customerId;
       if (query.status) where.status = query.status;
       else where.status = { in: billableOutboundStatuses };
