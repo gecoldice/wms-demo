@@ -1,0 +1,88 @@
+.pda-pick-page {
+  max-width: 720px;
+}
+
+.pda-pick-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pda-pick-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 64px;
+  padding: 12px 14px;
+  border: 1px solid var(--wms-border, #d8cfe6);
+  border-radius: 10px;
+  background: var(--wms-elevated-bg, #fffcfe);
+  text-align: left;
+  cursor: pointer;
+}
+
+.pda-pick-card:disabled {
+  opacity: 0.7;
+  cursor: wait;
+}
+
+.pda-pick-card:hover:not(:disabled) {
+  border-color: var(--wms-primary, #8b7ec8);
+}
+
+.pda-pick-card-title {
+  font-weight: 600;
+  font-size: 16px;
+  color: var(--wms-text, #3d3654);
+}
+
+.pda-pick-card-meta {
+  margin-top: 4px;
+  font-size: 13px;
+  color: var(--wms-text-secondary, #6b6280);
+}
+
+.pda-pick-card-action {
+  flex-shrink: 0;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--wms-primary, #8b7ec8);
+  color: #fff;
+  font-size: 14px;
+}
+
+.pda-scan-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 8px 0 16px;
+}
+
+.pda-scan-input {
+  font-size: 18px;
+}
+
+.pda-field-error {
+  color: #cf1322;
+  font-size: 13px;
+}
+
+.pda-line-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pda-line-row {
+  padding: 8px 10px;
+  border: 1px solid var(--wms-border, #d8cfe6);
+  border-radius: 8px;
+  background: #fff;
+}
+
+.pda-line-qty {
+  margin-top: 4px;
+  font-size: 13px;
+}

@@ -48,12 +48,17 @@ export function TabBarProvider({ children }: { children: ReactNode }) {
 
   const openTab = useCallback(
     (path: string, label?: string) => {
-      const resolvedLabel = label ?? pathLabelMap.get(path) ?? resolveNavLabel(path);
-      setTabs((prev) =>
-        prev.some((t) => t.path === path)
-          ? prev
-          : [...prev, { key: path, label: resolvedLabel, path }],
-      );
+      const pathname = path.split('?')[0];
+      const resolvedLabel = label ?? pathLabelMap.get(pathname) ?? resolveNavLabel(pathname);
+      setTabs((prev) => {
+        const existing = prev.find((t) => t.key === pathname);
+        if (existing) {
+          return prev.map((t) =>
+            t.key === pathname ? { ...t, path, label: resolvedLabel } : t,
+          );
+        }
+        return [...prev, { key: pathname, label: resolvedLabel, path }];
+      });
       navigate(path);
     },
     [navigate],
@@ -83,13 +88,19 @@ export function TabBarProvider({ children }: { children: ReactNode }) {
   );
 
   useEffect(() => {
+    const fullPath = `${location.pathname}${location.search}`;
     const label = pathLabelMap.get(location.pathname) ?? resolveNavLabel(location.pathname);
-    setTabs((prev) =>
-      prev.some((t) => t.path === location.pathname)
-        ? prev
-        : [...prev, { key: location.pathname, label, path: location.pathname }],
-    );
-  }, [location.pathname]);
+    setTabs((prev) => {
+      const existing = prev.find((t) => t.key === location.pathname);
+      if (existing) {
+        if (existing.path === fullPath && existing.label === label) return prev;
+        return prev.map((t) =>
+          t.key === location.pathname ? { ...t, path: fullPath, label } : t,
+        );
+      }
+      return [...prev, { key: location.pathname, label, path: fullPath }];
+    });
+  }, [location.pathname, location.search]);
 
   const value = useMemo(
     () => ({

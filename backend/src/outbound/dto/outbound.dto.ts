@@ -60,6 +60,11 @@ export class PublishOutboundOrderDto {
   skipNotify?: boolean;
 }
 
+export class ClaimOutboundDto {
+  @IsUUID()
+  operatorId!: string;
+}
+
 export class ScanPickDto {
   @IsUUID()
   pickTaskId!: string;

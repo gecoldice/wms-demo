@@ -7,6 +7,7 @@
   Query,
 } from '@nestjs/common';
 import {
+  ClaimOutboundDto,
   ConfirmShipDto,
   CreateOutboundOrderDto,
   HandleOutboundExceptionDto,
@@ -68,6 +69,11 @@ export class OutboundController {
   @Get('outbound-orders/:id/pick-list')
   printPickList(@Param('id') id: string) {
     return this.outboundService.printPickList(id);
+  }
+
+  @Post('outbound-orders/:id/claim')
+  claim(@Param('id') id: string, @Body() body: ClaimOutboundDto) {
+    return this.outboundService.claim(id, body.operatorId);
   }
 
   @Post('outbound-orders/:id/pick')

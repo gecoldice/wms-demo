@@ -1,15 +1,29 @@
+import { message } from 'antd';
+import { getToken } from '../../auth/api';
+import { fetchWithRetry } from '../../http/retry-fetch';
+import { PDA_MSG } from '../pda/pda-messages';
+
 const BASE = '/api';
 
-async function request<T>(path: string, options?: RequestInit): Promise<T> {
-  const res = await fetch(`${BASE}${path}`, {
-    headers: { 'Content-Type': 'application/json', ...options?.headers },
-    ...options,
-  });
-  if (!res.ok) {
-    const err = await res.text();
-    throw new Error(`${res.status} ${path}: ${err}`);
+/** 出库 API 请求：Bearer、429 退避重试、GET 合并且供离线 flush 复用 */
+export async function outboundRequest<T>(
+  path: string,
+  options?: RequestInit,
+): Promise<T> {
+  const headers: Record<string, string> = {
+    ...(options?.headers as Record<string, string> | undefined),
+  };
+  if (!headers['Content-Type'] && !(options?.body instanceof FormData)) {
+    headers['Content-Type'] = 'application/json';
   }
-  return res.json();
+  const token = getToken();
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const url = path.startsWith('/api') ? path : `${BASE}${path.startsWith('/') ? path : `/${path}`}`;
+  return fetchWithRetry<T>(url, { ...options, headers }, {
+    onRetry: () => {
+      message.warning(PDA_MSG.RATE_LIMIT_RETRY);
+    },
+  });
 }
 
 function toQuery(params: Record<string, string | number | undefined>): string {
@@ -41,13 +55,20 @@ export interface PickTask {
   qty: string;
   status: string;
   pickedAt?: string;
+  operatorId?: string;
   idempotencyKey?: string;
   inventory?: {
     goodsStatusCode: string;
     cartonNo?: string;
     batchNo?: string;
+    ownerMaterialNo?: string;
     location?: { code: string };
-    sku?: { barcode?: string; nameCn?: string };
+    sku?: {
+      barcode?: string;
+      nameCn?: string;
+      companyMaterialNo?: string;
+      materialNo?: string;
+    };
   };
 }
 
@@ -56,6 +77,7 @@ export interface VerifyRecord {
   pickTaskId: string;
   verifiedQty: string;
   verifiedAt: string;
+  operatorId?: string;
 }
 
 export interface OutboundOrder {
@@ -68,6 +90,8 @@ export interface OutboundOrder {
   driverPhone?: string;
   driverName?: string;
   status: string;
+  lockedBy?: string | null;
+  lockedAt?: string | null;
   owner?: { code: string; name: string };
   customer?: { code: string; name: string };
   lines: OutboundOrderLine[];
@@ -96,7 +120,7 @@ export interface PickListItem {
 
 export const outboundApi = {
   listOrders: (ownerId?: string, status?: string) =>
-    request<{ data: OutboundOrder[] }>(
+    outboundRequest<{ data: OutboundOrder[] }>(
       `/outbound-orders${toQuery({ ownerId, status })}`,
     ),
 
@@ -110,12 +134,12 @@ export const outboundApi = {
     page?: number;
     pageSize?: number;
   }) =>
-    request<{ data: OutboundOrder[]; total: number; page: number; pageSize: number }>(
+    outboundRequest<{ data: OutboundOrder[]; total: number; page: number; pageSize: number }>(
       `/outbound-orders/query${toQuery(params)}`,
     ),
 
   getOrder: (id: string) =>
-    request<{ data: OutboundOrder }>(`/outbound-orders/${id}`),
+    outboundRequest<{ data: OutboundOrder }>(`/outbound-orders/${id}`),
 
   createOrder: (body: {
     ownerId: string;
@@ -131,13 +155,13 @@ export const outboundApi = {
       orderedQty: number;
     }>;
   }) =>
-    request<{ data: OutboundOrder }>('/outbound-orders', {
+    outboundRequest<{ data: OutboundOrder }>('/outbound-orders', {
       method: 'POST',
       body: JSON.stringify(body),
     }),
 
   publish: (id: string, skipNotify?: boolean) =>
-    request<{ data: OutboundOrder; notification?: unknown }>(
+    outboundRequest<{ data: OutboundOrder; notification?: unknown }>(
       `/outbound-orders/${id}/publish`,
       {
         method: 'POST',
@@ -146,19 +170,19 @@ export const outboundApi = {
     ),
 
   submit: (id: string) =>
-    request<{ data: OutboundOrder }>(`/outbound-orders/${id}/submit`, {
+    outboundRequest<{ data: OutboundOrder }>(`/outbound-orders/${id}/submit`, {
       method: 'POST',
       body: JSON.stringify({}),
     }),
 
   cancel: (id: string) =>
-    request<{ data: OutboundOrder }>(`/outbound-orders/${id}/cancel`, {
+    outboundRequest<{ data: OutboundOrder }>(`/outbound-orders/${id}/cancel`, {
       method: 'POST',
       body: JSON.stringify({}),
     }),
 
   allocate: (id: string) =>
-    request<{ data: OutboundOrder; shortage?: boolean; warning?: string }>(
+    outboundRequest<{ data: OutboundOrder; shortage?: boolean; warning?: string }>(
       `/outbound-orders/${id}/allocate`,
       {
         method: 'POST',
@@ -167,7 +191,7 @@ export const outboundApi = {
     ),
 
   printPickList: (id: string) =>
-    request<{
+    outboundRequest<{
       data: {
         orderNo: string;
         customerOrderNo?: string;
@@ -176,6 +200,12 @@ export const outboundApi = {
         items: PickListItem[];
       };
     }>(`/outbound-orders/${id}/pick-list`),
+
+  claim: (id: string, operatorId: string) =>
+    outboundRequest<{ data: OutboundOrder }>(`/outbound-orders/${id}/claim`, {
+      method: 'POST',
+      body: JSON.stringify({ operatorId }),
+    }),
 
   pick: (
     id: string,
@@ -186,10 +216,11 @@ export const outboundApi = {
       locationCode?: string;
       cartonNo?: string;
     }>,
+    operatorId?: string,
   ) =>
-    request<{ data: OutboundOrder }>(`/outbound-orders/${id}/pick`, {
+    outboundRequest<{ data: OutboundOrder }>(`/outbound-orders/${id}/pick`, {
       method: 'POST',
-      body: JSON.stringify({ tasks }),
+      body: JSON.stringify({ tasks, operatorId }),
     }),
 
   scanPick: (
@@ -201,9 +232,10 @@ export const outboundApi = {
       batchNo?: string;
       pickedQty?: number;
       idempotencyKey: string;
+      operatorId?: string;
     },
   ) =>
-    request<{ data: OutboundOrder }>(`/outbound-orders/${id}/scan-pick`, {
+    outboundRequest<{ data: OutboundOrder }>(`/outbound-orders/${id}/scan-pick`, {
       method: 'POST',
       body: JSON.stringify(body),
     }),
@@ -215,20 +247,21 @@ export const outboundApi = {
       verifiedQty: number;
       idempotencyKey?: string;
     }>,
+    operatorId?: string,
   ) =>
-    request<{ data: OutboundOrder }>(`/outbound-orders/${id}/verify`, {
+    outboundRequest<{ data: OutboundOrder }>(`/outbound-orders/${id}/verify`, {
       method: 'POST',
-      body: JSON.stringify({ records }),
+      body: JSON.stringify({ records, operatorId }),
     }),
 
-  confirmShip: (id: string) =>
-    request<{ data: OutboundOrder }>(`/outbound-orders/${id}/confirm-ship`, {
+  confirmShip: (id: string, operatorId?: string) =>
+    outboundRequest<{ data: OutboundOrder }>(`/outbound-orders/${id}/confirm-ship`, {
       method: 'POST',
-      body: JSON.stringify({}),
+      body: JSON.stringify({ operatorId }),
     }),
 
   listExceptions: (ownerId?: string, handleStatus?: string) =>
-    request<{ data: WmsException[] }>(
+    outboundRequest<{ data: WmsException[] }>(
       `/outbound-exceptions${toQuery({ ownerId, handleStatus })}`,
     ),
 
@@ -236,7 +269,7 @@ export const outboundApi = {
     id: string,
     body: { handleResult: string; handleNote?: string },
   ) =>
-    request<{ data: WmsException }>(`/outbound-exceptions/${id}/handle`, {
+    outboundRequest<{ data: WmsException }>(`/outbound-exceptions/${id}/handle`, {
       method: 'POST',
       body: JSON.stringify(body),
     }),
