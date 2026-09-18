@@ -18,7 +18,15 @@ export const PDA_MSG = {
 } as const;
 
 export function isClaimConflictMessage(raw: string): boolean {
-  return /任务已被他人领取|已被他人领取|已被领取|已被占用|已被持有/.test(raw);
+  return /任务已被他人领取|已被他人领取|已被领取|已被占用|已被持有|已被认领/.test(
+    raw,
+  );
+}
+
+export function isDuplicatePickMessage(raw: string): boolean {
+  return /已确认|防重复|已拣完|重复扫|该行已完成|请勿重复|already.?picked/i.test(
+    raw,
+  );
 }
 
 export function normalizeClaimMessage(raw: string): string {

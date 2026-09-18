@@ -41,3 +41,22 @@ export function toPickLines(
 export function pickOrderSearch(orderId: string): { orderId: string } {
   return { orderId };
 }
+
+/** 从出库单 / 拣货任务解析作业任务 id，供 POST /api/work-tasks/:id/claim */
+export function resolvePickWorkTaskIds(order: OutboundOrder): string[] {
+  const explicit: string[] = [];
+  if (order.workTaskId) explicit.push(order.workTaskId);
+  for (const t of order.workTasks ?? []) {
+    if (t.id) explicit.push(t.id);
+  }
+  for (const t of order.pickTasks ?? []) {
+    if (t.workTaskId) explicit.push(t.workTaskId);
+  }
+  const uniqueExplicit = [...new Set(explicit.filter(Boolean))];
+  if (uniqueExplicit.length) return uniqueExplicit;
+
+  const tasks = order.pickTasks ?? [];
+  const pending = tasks.filter((t) => t.status !== 'PICKED');
+  const first = pending[0] ?? tasks[0];
+  return first?.id ? [first.id] : [];
+}

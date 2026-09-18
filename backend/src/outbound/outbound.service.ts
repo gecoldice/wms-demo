@@ -531,6 +531,30 @@ export class OutboundService {
     return this.getOrder(id);
   }
 
+  /** 按拣货任务（或出库单）认领整单；冲突返回 403 以匹配作业任务 claim */
+  async claimWorkTask(taskOrOrderId: string, operatorId: string) {
+    const task = await this.prisma.pickTask.findUnique({
+      where: { id: taskOrOrderId },
+      select: { outboundOrderId: true },
+    });
+    const orderId = task?.outboundOrderId ?? taskOrOrderId;
+    const order = await this.prisma.outboundOrder.findUnique({
+      where: { id: orderId },
+      select: { id: true },
+    });
+    if (!order) {
+      throw new NotFoundException('作业任务不存在');
+    }
+    try {
+      return await this.claim(order.id, operatorId);
+    } catch (e) {
+      if (e instanceof ConflictException) {
+        throw new ForbiddenException(e.message);
+      }
+      throw e;
+    }
+  }
+
   async pick(id: string, dto: PickOutboundDto) {
     const order = await this.getOrderOrThrow(id);
     this.assertStatus(

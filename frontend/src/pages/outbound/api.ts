@@ -57,6 +57,7 @@ export interface PickTask {
   pickedAt?: string;
   operatorId?: string;
   idempotencyKey?: string;
+  workTaskId?: string;
   inventory?: {
     goodsStatusCode: string;
     cartonNo?: string;
@@ -92,6 +93,8 @@ export interface OutboundOrder {
   status: string;
   lockedBy?: string | null;
   lockedAt?: string | null;
+  workTaskId?: string;
+  workTasks?: Array<{ id: string }>;
   owner?: { code: string; name: string };
   customer?: { code: string; name: string };
   lines: OutboundOrderLine[];
@@ -203,6 +206,12 @@ export const outboundApi = {
 
   claim: (id: string, operatorId: string) =>
     outboundRequest<{ data: OutboundOrder }>(`/outbound-orders/${id}/claim`, {
+      method: 'POST',
+      body: JSON.stringify({ operatorId }),
+    }),
+
+  claimWorkTask: (workTaskId: string, operatorId: string) =>
+    outboundRequest<unknown>(`/work-tasks/${workTaskId}/claim`, {
       method: 'POST',
       body: JSON.stringify({ operatorId }),
     }),

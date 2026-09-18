@@ -5,7 +5,8 @@ import {
   handleScan,
   type PickLineView,
 } from './pick-scan-machine';
-import { pickOrderSearch } from './pick-lines';
+import { pickOrderSearch, resolvePickWorkTaskIds } from './pick-lines';
+import type { OutboundOrder, PickTask } from '../outbound/api';
 
 function line(partial: Partial<PickLineView> & Pick<PickLineView, 'id' | 'locationCode'>): PickLineView {
   return {
@@ -20,6 +21,62 @@ function line(partial: Partial<PickLineView> & Pick<PickLineView, 'id' | 'locati
 describe('pickOrderSearch', () => {
   it('writes the same orderId as deep link', () => {
     expect(pickOrderSearch('abc-123')).toEqual({ orderId: 'abc-123' });
+  });
+});
+
+describe('resolvePickWorkTaskIds', () => {
+  const task = (partial: Partial<PickTask> & Pick<PickTask, 'id'>): PickTask => ({
+    outboundOrderId: 'o1',
+    lineId: 'l1',
+    inventoryId: 'i1',
+    locationId: 'loc1',
+    qty: '1',
+    status: 'PENDING',
+    ...partial,
+  });
+
+  const order = (partial: Partial<OutboundOrder>): OutboundOrder => ({
+    id: 'o1',
+    ownerId: 'own',
+    orderNo: 'OB001',
+    warehouseId: 'w1',
+    status: 'PICKING',
+    lines: [],
+    ...partial,
+  });
+
+  it('uses explicit workTaskId on the order', () => {
+    expect(
+      resolvePickWorkTaskIds(
+        order({
+          workTaskId: 'wt-order',
+          pickTasks: [task({ id: 'pt1' })],
+        }),
+      ),
+    ).toEqual(['wt-order']);
+  });
+
+  it('uses pick task workTaskId when present', () => {
+    expect(
+      resolvePickWorkTaskIds(
+        order({
+          pickTasks: [task({ id: 'pt1', workTaskId: 'wt-line', status: 'PENDING' })],
+        }),
+      ),
+    ).toEqual(['wt-line']);
+  });
+
+  it('falls back to first pending pick task id', () => {
+    expect(
+      resolvePickWorkTaskIds(
+        order({
+          pickTasks: [
+            task({ id: 'pt-picked', status: 'PICKED' }),
+            task({ id: 'pt-pending', status: 'PENDING' }),
+          ],
+        }),
+      ),
+    ).toEqual(['pt-pending']);
   });
 });
 
@@ -71,6 +128,44 @@ describe('handleScan', () => {
     const second = handleScan(first.state, '690010003');
     expect(second.confirm?.pickedQty).toBe(2);
     expect(second.qtyProgress?.scanned).toBe(2);
+  });
+
+  it('R4: extra scan after line is full does not confirm and warns 已拣完', () => {
+    let state = createScanState([
+      line({
+        id: 't1',
+        locationCode: '01-01-06',
+        skuBarcodes: ['690010003'],
+        qty: 2,
+      }),
+    ]);
+    state = handleScan(state, '01-01-06').state;
+    state = handleScan(state, '690010003').state;
+    const full = handleScan(state, '690010003');
+    expect(full.confirm?.pickedQty).toBe(2);
+    const extra = handleScan(full.state, '690010003');
+    expect(extra.confirm).toBeUndefined();
+    expect(extra.toast?.message).toBe(PDA_MSG.DUPLICATE);
+    expect(extra.toast?.level).toBe('warn');
+    expect(extra.fieldError?.message).toBe(PDA_MSG.DUPLICATE);
+  });
+
+  it('R4: extra scan when order already COMPLETE is duplicate not success', () => {
+    const state = createScanState([
+      line({
+        id: 't1',
+        locationCode: '01-01-06',
+        skuBarcodes: ['690010003'],
+        qty: 2,
+        status: 'PICKED',
+        scannedQty: 2,
+      }),
+    ]);
+    expect(state.phase).toBe('COMPLETE');
+    const extra = handleScan(state, '690010003');
+    expect(extra.confirm).toBeUndefined();
+    expect(extra.toast?.message).toBe(PDA_MSG.DUPLICATE);
+    expect(extra.toast?.level).not.toBe('success');
   });
 
   it('wrong location shows 库位不符', () => {

@@ -25,8 +25,14 @@ import {
   isNetworkError,
   startPdaOfflineSync,
 } from './pda-offline';
-import { PDA_MSG, pdaFeedback, normalizeClaimMessage } from './pdaFeedback';
-import { pickOrderSearch, toPickLines } from './pick-lines';
+import {
+  PDA_MSG,
+  pdaFeedback,
+  normalizeClaimMessage,
+  isClaimConflictMessage,
+  isDuplicatePickMessage,
+} from './pdaFeedback';
+import { pickOrderSearch, resolvePickWorkTaskIds, toPickLines } from './pick-lines';
 import {
   createScanState,
   handleScan,
@@ -66,6 +72,11 @@ export default function PdaPickPage() {
   const [machine, setMachine] = useState<ScanMachineState>(() => createScanState([]));
   const scanRef = useRef<InputRef>(null);
   const loadGen = useRef(0);
+  const machineRef = useRef(machine);
+  const orderRef = useRef(order);
+  const confirmedTaskIds = useRef(new Set<string>());
+  machineRef.current = machine;
+  orderRef.current = order;
 
   useEffect(() => {
     startPdaOfflineSync();
@@ -113,8 +124,9 @@ export default function PdaPickPage() {
         }
       }
       const lines = toPickLines(next, scanned);
-      if (!prev.lines.length) return createScanState(lines);
-      return syncLines(prev, lines);
+      const nextState = !prev.lines.length ? createScanState(lines) : syncLines(prev, lines);
+      machineRef.current = nextState;
+      return nextState;
     });
   }, []);
 
@@ -183,8 +195,28 @@ export default function PdaPickPage() {
         throw new Error(PDA_MSG.CLAIMED);
       }
       if (current.lockedBy === operatorId) return;
+      const workTaskIds = resolvePickWorkTaskIds(current);
+      if (!workTaskIds.length) return;
       try {
-        const res = await outboundApi.claim(current.id, operatorId);
+        let claimed = 0;
+        let lastErr: unknown;
+        for (const workTaskId of workTaskIds) {
+          try {
+            await outboundApi.claimWorkTask(workTaskId, operatorId);
+            claimed += 1;
+          } catch (e) {
+            lastErr = e;
+            const text = errText(e);
+            if (isClaimConflictMessage(text)) throw e;
+            const status = e instanceof HttpError ? e.status : 0;
+            if (claimed === 0 && (status === 403 || status === 409)) throw e;
+            if (status === 404) continue;
+            if (claimed > 0 && (status === 403 || status === 409)) continue;
+            throw e;
+          }
+        }
+        if (!claimed && lastErr) throw lastErr;
+        const res = await outboundApi.getOrder(current.id);
         applyOrder(res.data, true);
       } catch (e) {
         const text = normalizeClaimMessage(errText(e));
@@ -194,6 +226,10 @@ export default function PdaPickPage() {
     },
     [applyOrder, user?.id],
   );
+
+  useEffect(() => {
+    confirmedTaskIds.current = new Set();
+  }, [order?.id]);
 
   useEffect(() => {
     if (!order || !orderIdParam) return;
@@ -220,6 +256,19 @@ export default function PdaPickPage() {
         pickedQty: number;
       },
     ) => {
+      const alreadyPicked =
+        current.pickTasks?.find((t) => t.id === confirm.taskId)?.status === 'PICKED' ||
+        confirmedTaskIds.current.has(confirm.taskId);
+      if (alreadyPicked) {
+        const next = markLinePicked(machineRef.current, confirm.taskId);
+        machineRef.current = next;
+        setMachine(next);
+        pdaFeedback.warn(PDA_MSG.DUPLICATE);
+        setFieldError({ field: 'sku', message: PDA_MSG.DUPLICATE });
+        focusScan('sku');
+        return;
+      }
+      confirmedTaskIds.current.add(confirm.taskId);
       const idempotencyKey = `pda-pick-${current.id}-${confirm.taskId}`;
       const body = {
         pickTaskId: confirm.taskId,
@@ -234,7 +283,11 @@ export default function PdaPickPage() {
       try {
         const res = await outboundApi.scanPick(current.id, body);
         applyOrder(res.data, true);
-        setMachine((prev) => markLinePicked(prev, confirm.taskId));
+        setMachine((prev) => {
+          const next = markLinePicked(prev, confirm.taskId);
+          machineRef.current = next;
+          return next;
+        });
         pdaFeedback.success(PDA_MSG.PICK_OK);
         const next = toPickLines(res.data);
         const sameLoc = pendingAtLocation(next, confirm.locationCode);
@@ -247,19 +300,45 @@ export default function PdaPickPage() {
             body,
             idempotencyKey,
           });
-          setMachine((prev) => markLinePicked(prev, confirm.taskId));
+          setMachine((prev) => {
+            const next = markLinePicked(prev, confirm.taskId);
+            machineRef.current = next;
+            return next;
+          });
           focusScan('sku');
           return;
         }
-        setMachine((prev) => revertLineScan(prev, confirm.taskId));
         const raw = errText(e);
-        if (e instanceof HttpError && e.status === 409 && /他人|领取|占用/.test(raw)) {
+        const claimConflict =
+          isClaimConflictMessage(raw) ||
+          (e instanceof HttpError &&
+            (e.status === 409 || e.status === 403) &&
+            /他人|领取|占用/.test(raw));
+        if (claimConflict) {
+          confirmedTaskIds.current.delete(confirm.taskId);
+          setMachine((prev) => {
+            const next = revertLineScan(prev, confirm.taskId);
+            machineRef.current = next;
+            return next;
+          });
           pdaFeedback.warn(PDA_MSG.CLAIMED);
-        } else if (/已确认|防重复|已拣完/.test(raw)) {
+        } else if (isDuplicatePickMessage(raw)) {
+          confirmedTaskIds.current.add(confirm.taskId);
+          setMachine((prev) => {
+            const next = markLinePicked(prev, confirm.taskId);
+            machineRef.current = next;
+            return next;
+          });
           pdaFeedback.warn(PDA_MSG.DUPLICATE);
           setFieldError({ field: 'sku', message: PDA_MSG.DUPLICATE });
           focusScan('sku');
         } else {
+          confirmedTaskIds.current.delete(confirm.taskId);
+          setMachine((prev) => {
+            const next = revertLineScan(prev, confirm.taskId);
+            machineRef.current = next;
+            return next;
+          });
           pdaFeedback.error(raw);
         }
       } finally {
@@ -273,9 +352,11 @@ export default function PdaPickPage() {
     async (raw: string) => {
       const code = raw.trim();
       setScanInput('');
-      if (!code || !order) return;
+      const current = orderRef.current;
+      if (!code || !current) return;
       setFieldError(null);
-      const result = handleScan(machine, code);
+      const result = handleScan(machineRef.current, code);
+      machineRef.current = result.state;
       setMachine(result.state);
       if (result.fieldError) setFieldError(result.fieldError);
       if (result.toast) {
@@ -284,10 +365,10 @@ export default function PdaPickPage() {
       }
       focusScan(result.focus);
       if (result.confirm) {
-        await submitConfirm(order, result.confirm);
+        await submitConfirm(current, result.confirm);
       }
     },
-    [focusScan, machine, order, submitConfirm],
+    [focusScan, submitConfirm],
   );
 
   const lines = machine.lines;

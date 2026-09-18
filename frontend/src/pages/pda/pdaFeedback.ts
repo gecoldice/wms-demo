@@ -1,7 +1,12 @@
 import { message } from 'antd';
 import { PDA_MSG } from './pda-messages';
 
-export { PDA_MSG, isClaimConflictMessage, normalizeClaimMessage } from './pda-messages';
+export {
+  PDA_MSG,
+  isClaimConflictMessage,
+  isDuplicatePickMessage,
+  normalizeClaimMessage,
+} from './pda-messages';
 
 export const pdaFeedback = {
   success(text: string) {
