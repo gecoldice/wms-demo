@@ -35,7 +35,6 @@ import {
 import { pickOrderSearch, resolvePickWorkTaskIds, toPickLines } from './pick-lines';
 import {
   createScanState,
-  handleScan,
   markLinePicked,
   nextLocation,
   pendingAtLocation,
@@ -45,6 +44,11 @@ import {
   type ScanFocus,
   type ScanMachineState,
 } from './pick-scan-machine';
+import {
+  commitPickScan,
+  createScanWedgeBuffer,
+  emitScanToast,
+} from './pda-scan-commit';
 import './pda-pick.css';
 
 const PICKABLE = new Set(['PICK_PENDING', 'SHORTAGE', 'PICKING']);
@@ -242,7 +246,7 @@ export default function PdaPickPage() {
 
   useEffect(() => {
     if (!orderLoading && (order || orderError)) {
-      focusScan(machine.phase === 'NEED_SKU' ? 'sku' : 'location');
+      focusScan(machine.phase === 'NEED_LOCATION' ? 'location' : 'sku');
     }
   }, [orderLoading, order, orderError, machine.phase, focusScan]);
 
@@ -355,14 +359,11 @@ export default function PdaPickPage() {
       const current = orderRef.current;
       if (!code || !current) return;
       setFieldError(null);
-      const result = handleScan(machineRef.current, code);
+      const result = commitPickScan(code, machineRef.current, current.status);
       machineRef.current = result.state;
       setMachine(result.state);
       if (result.fieldError) setFieldError(result.fieldError);
-      if (result.toast) {
-        const fn = pdaFeedback[result.toast.level === 'warn' ? 'warn' : result.toast.level];
-        fn(result.toast.message);
-      }
+      emitScanToast(result.toast, pdaFeedback);
       focusScan(result.focus);
       if (result.confirm) {
         await submitConfirm(current, result.confirm);
@@ -370,6 +371,15 @@ export default function PdaPickPage() {
     },
     [focusScan, submitConfirm],
   );
+
+  useEffect(() => {
+    if (!orderIdParam || !order) return;
+    const onKey = createScanWedgeBuffer((code) => {
+      void onScanCommit(code);
+    });
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [orderIdParam, order?.id, onScanCommit]);
 
   const lines = machine.lines;
   const remaining = pendingLines(lines);
@@ -512,8 +522,10 @@ export default function PdaPickPage() {
 
           <PdaRouteNav lines={lines} lockedLocation={machine.lockedLocation} />
 
-          {remaining.length > 0 || machine.phase !== 'COMPLETE' ? (
-            <div className="pda-scan-panel">
+          <div className="pda-scan-panel">
+            {machine.phase === 'COMPLETE' || remaining.length === 0 ? (
+              <Typography.Text type="success">{PDA_MSG.ALL_DONE}</Typography.Text>
+            ) : (
               <Typography.Text strong>
                 {machine.phase === 'NEED_LOCATION'
                   ? `请扫描库位${expectedLoc ? `（建议 ${expectedLoc}）` : ''}`
@@ -521,54 +533,42 @@ export default function PdaPickPage() {
                     ? `库位 ${machine.lockedLocation} · 请扫描商品`
                     : '请扫描商品'}
               </Typography.Text>
-              <Input
-                ref={scanRef}
-                size="large"
-                className="pda-scan-input"
-                data-testid="pda-scan-input"
-                data-scan-phase={machine.phase}
-                value={scanInput}
-                disabled={claimedByOther || submitting}
-                placeholder={
-                  machine.phase === 'NEED_LOCATION' ? '扫描库位条码后回车' : '扫描商品条码后回车'
-                }
-                status={fieldError ? 'error' : undefined}
-                onChange={(e) => setScanInput(e.target.value)}
-                onPressEnter={() => void onScanCommit(scanInput)}
-                autoFocus
-                allowClear
-              />
-              {fieldError ? (
-                <div className="pda-field-error" data-field={fieldError.field}>
-                  {fieldError.message}
-                </div>
-              ) : (
-                <Typography.Text type="secondary" className="pda-scan-hint">
-                  {machine.phase === 'NEED_LOCATION'
-                    ? '未锁定库位时扫描商品会提示请先扫描库位'
-                    : '同库位待拣时保持商品框；每扫 +1，满量后提交'}
-                </Typography.Text>
-              )}
-            </div>
-          ) : (
-            <div className="pda-scan-panel">
-              <Typography.Text type="success">{PDA_MSG.ALL_DONE}</Typography.Text>
-              <Input
-                ref={scanRef}
-                size="large"
-                className="pda-scan-input"
-                data-testid="pda-scan-input"
-                data-scan-phase={machine.phase}
-                value={scanInput}
-                placeholder="本单已拣完，重复扫描将提示"
-                onChange={(e) => setScanInput(e.target.value)}
-                onPressEnter={() => void onScanCommit(scanInput)}
-              />
-              {fieldError ? (
-                <div className="pda-field-error">{fieldError.message}</div>
-              ) : null}
-            </div>
-          )}
+            )}
+            <Input
+              ref={scanRef}
+              size="large"
+              className="pda-scan-input"
+              data-testid="pda-scan-input"
+              data-scan-phase={machine.phase}
+              value={scanInput}
+              disabled={claimedByOther || (submitting && machine.phase !== 'COMPLETE')}
+              placeholder={
+                machine.phase === 'COMPLETE' || remaining.length === 0
+                  ? '本单已拣完，重复扫描将提示'
+                  : machine.phase === 'NEED_LOCATION'
+                    ? '扫描库位条码后回车'
+                    : '扫描商品条码后回车'
+              }
+              status={fieldError ? 'error' : undefined}
+              onChange={(e) => setScanInput(e.target.value)}
+              onPressEnter={(e) => {
+                void onScanCommit((e.target as HTMLInputElement).value);
+              }}
+              autoFocus
+              allowClear
+            />
+            {fieldError ? (
+              <div className="pda-field-error" data-field={fieldError.field}>
+                {fieldError.message}
+              </div>
+            ) : machine.phase !== 'COMPLETE' && remaining.length > 0 ? (
+              <Typography.Text type="secondary" className="pda-scan-hint">
+                {machine.phase === 'NEED_LOCATION'
+                  ? '未锁定库位时扫描商品会提示请先扫描库位'
+                  : '同库位待拣时保持商品框；每扫 +1，满量后提交'}
+              </Typography.Text>
+            ) : null}
+          </div>
 
           <div className="pda-line-list">
             {(machine.lockedLocation ? activeLines : lines).map((line) => {

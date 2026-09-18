@@ -168,6 +168,23 @@ describe('handleScan', () => {
     expect(extra.toast?.level).not.toBe('success');
   });
 
+  it('R4: COMPLETE panel unknown/lost barcode still warns duplicate', () => {
+    const state = createScanState([
+      line({
+        id: 't1',
+        locationCode: '01-01-06',
+        skuBarcodes: [],
+        qty: 2,
+        status: 'PICKED',
+        scannedQty: 2,
+      }),
+    ]);
+    const extra = handleScan(state, '690010010');
+    expect(extra.confirm).toBeUndefined();
+    expect(extra.toast?.message).toBe(PDA_MSG.DUPLICATE);
+    expect(extra.fieldError?.message).toBe(PDA_MSG.DUPLICATE);
+  });
+
   it('wrong location shows 库位不符', () => {
     const state = createScanState([
       line({ id: 't1', locationCode: '01-01-06', skuBarcodes: ['690010003'] }),

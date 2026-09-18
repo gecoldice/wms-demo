@@ -170,22 +170,12 @@ export function handleScan(state: ScanMachineState, rawCode: string): ScanMachin
   }
 
   if (state.phase === 'COMPLETE' || pendingLines(state.lines).length === 0) {
-    const classified = classify(code, { ...state, phase: 'COMPLETE' });
-    if (classified.kind === 'COMPLETED_SKU' || classified.kind === 'PENDING_SKU') {
-      return withFocus(
-        { ...state, phase: 'COMPLETE', lockedLocation: null },
-        'sku',
-        {
-          toast: { level: 'warn', message: PDA_MSG.DUPLICATE },
-          fieldError: { field: 'sku', message: PDA_MSG.DUPLICATE },
-        },
-      );
-    }
     return withFocus(
       { ...state, phase: 'COMPLETE', lockedLocation: null },
-      'location',
+      'sku',
       {
-        toast: { level: 'info', message: PDA_MSG.ORDER_DONE },
+        toast: { level: 'warn', message: PDA_MSG.DUPLICATE },
+        fieldError: { field: 'sku', message: PDA_MSG.DUPLICATE },
       },
     );
   }

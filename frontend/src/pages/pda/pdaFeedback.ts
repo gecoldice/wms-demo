@@ -8,17 +8,19 @@ export {
   normalizeClaimMessage,
 } from './pda-messages';
 
+const SCAN_TOAST_KEY = 'pda-pick-feedback';
+
 export const pdaFeedback = {
   success(text: string) {
-    message.success(text);
+    message.success({ content: text, key: SCAN_TOAST_KEY });
   },
   warn(text: string) {
-    message.warning(text);
+    message.warning({ content: text, key: SCAN_TOAST_KEY, duration: 4 });
   },
   error(text: string) {
-    message.error(text);
+    message.error({ content: text, key: SCAN_TOAST_KEY });
   },
   info(text: string) {
-    message.info(text);
+    message.info({ content: text, key: SCAN_TOAST_KEY });
   },
 };
