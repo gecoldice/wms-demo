@@ -6,6 +6,7 @@
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma, PutawayTask } from '@prisma/client';
+import { DataScopeService } from '../auth/data-scope.service';
 import { PrismaService } from '../prisma/prisma.module';
 import {
   INVENTORY_SERVICE,
@@ -17,6 +18,7 @@ import { resolveWorkflowCode } from '../workflow/workflow-exception.mapper';
 import {
   assertLocationAcceptsSku,
   assertLocationUsable,
+  assertTemperatureMatch,
 } from '../master/location-rules';
 import { SkuPackService } from '../master/sku-pack.service';
 import {
@@ -66,11 +68,13 @@ export class InboundService {
     private readonly goodsStatus: GoodsStatusValidator,
     private readonly workflow: WorkflowService,
     private readonly skuPack: SkuPackService,
+    private readonly dataScope: DataScopeService,
   ) {}
 
   async listAsn(ownerId?: string) {
-    const where: Prisma.InboundAsnWhereInput = {};
-    if (ownerId) where.ownerId = ownerId;
+    const where: Prisma.InboundAsnWhereInput = {
+      ...this.dataScope.ownerWhere(ownerId),
+    };
     const rows = await this.prisma.inboundAsn.findMany({
       where,
       include: { owner: { select: { code: true, name: true } } },
@@ -80,6 +84,7 @@ export class InboundService {
   }
 
   async createAsn(dto: CreateInboundAsnDto) {
+    this.dataScope.assertOwner(dto.ownerId);
     const owner = await this.prisma.owner.findUnique({
       where: { id: dto.ownerId },
     });
@@ -102,8 +107,9 @@ export class InboundService {
   }
 
   async listOrders(ownerId?: string, status?: string) {
-    const where: Prisma.InboundOrderWhereInput = {};
-    if (ownerId) where.ownerId = ownerId;
+    const where: Prisma.InboundOrderWhereInput = {
+      ...this.dataScope.ownerWhere(ownerId),
+    };
     if (status) where.status = status;
     const rows = await this.prisma.inboundOrder.findMany({
       where,
@@ -131,10 +137,12 @@ export class InboundService {
       },
     });
     if (!order) throw new NotFoundException('入库单不存在');
+    this.dataScope.assertOwner(order.ownerId);
     return { data: order };
   }
 
   async createOrder(dto: CreateInboundOrderDto) {
+    this.dataScope.assertOwner(dto.ownerId);
     if (dto.asnId) {
       const asn = await this.prisma.inboundAsn.findUnique({
         where: { id: dto.asnId },
@@ -438,7 +446,7 @@ export class InboundService {
       where: { id },
       data: {
         status: InboundOrderStatus.RECEIVING,
-        lockedBy: dto.operatorId ?? null,
+        lockedBy: dto.operatorId ?? this.dataScope.actorId(),
         lockedAt: new Date(),
         version: { increment: 1 },
       },
@@ -456,6 +464,7 @@ export class InboundService {
       },
     });
     if (!order) throw new NotFoundException('入库单不存在');
+    this.dataScope.assertOwner(order.ownerId);
 
     // 无 PO 临时收货须走审批
     if (!order.asnId && !order.purchaseOrderNo) {
@@ -598,7 +607,7 @@ export class InboundService {
 
       const location = await this.prisma.location.findUnique({
         where: { id: lineDto.locationId },
-        include: { zone: true },
+        include: { zone: true, compartment: true },
       });
       this.validateLocationForInbound(location, sku);
 
@@ -705,7 +714,7 @@ export class InboundService {
 
       const toLocation = await this.prisma.location.findUnique({
         where: { id: task.toLocationId },
-        include: { zone: true },
+        include: { zone: true, compartment: true },
       });
       this.validateLocationForInbound(toLocation, receiveLine.line.sku);
 
@@ -753,6 +762,10 @@ export class InboundService {
     const where: Prisma.PutawayTaskWhereInput = {};
     if (params.status) where.status = params.status;
     if (params.inboundOrderId) where.inboundOrderId = params.inboundOrderId;
+    const ownerIn = this.dataScope.ownerIdInFilter();
+    if (ownerIn) {
+      where.inboundOrder = { ownerId: ownerIn };
+    }
     const rows = await this.prisma.putawayTask.findMany({
       where,
       include: {
@@ -777,6 +790,7 @@ export class InboundService {
       },
     });
     if (!task) throw new NotFoundException('上架任务不存在');
+    this.dataScope.assertOwner(task.inboundOrder.ownerId);
     if (task.status === PutawayTaskStatus.CONFIRMED) {
       const key = dto.idempotencyKey ?? `putaway-${taskId}`;
       const txn = await this.prisma.inventoryTransaction.findUnique({
@@ -797,8 +811,8 @@ export class InboundService {
 
     const toLocation = await this.prisma.location.findUnique({
       where: { id: task.toLocationId },
-      include: { zone: true },
-    });
+        include: { zone: true, compartment: true },
+      });
     this.validateLocationForInbound(toLocation, task.receiveLine.line.sku);
 
     const targetStatus =
@@ -859,7 +873,9 @@ export class InboundService {
   async queryOrders(dto: InboundOrderQueryDto) {
     const page = dto.page ?? 1;
     const pageSize = Math.min(dto.pageSize ?? 20, 200);
-    const where: Prisma.InboundOrderWhereInput = { ownerId: dto.ownerId };
+    const where: Prisma.InboundOrderWhereInput = {
+      ...this.dataScope.ownerWhere(dto.ownerId),
+    };
     if (dto.status) where.status = dto.status;
     if (dto.orderNo?.trim()) {
       where.orderNo = { contains: dto.orderNo.trim(), mode: 'insensitive' };
@@ -896,8 +912,9 @@ export class InboundService {
   }
 
   async listExceptions(ownerId?: string, handleStatus?: string) {
-    const where: Prisma.WmsExceptionWhereInput = {};
-    if (ownerId) where.ownerId = ownerId;
+    const where: Prisma.WmsExceptionWhereInput = {
+      ...this.dataScope.ownerWhere(ownerId),
+    };
     if (handleStatus) where.handleStatus = handleStatus;
     const rows = await this.prisma.wmsException.findMany({
       where,
@@ -908,6 +925,7 @@ export class InboundService {
   }
 
   async createException(dto: CreateExceptionDto) {
+    this.dataScope.assertOwner(dto.ownerId);
     const row = await this.createExceptionRecord(dto);
     return { data: row };
   }
@@ -915,6 +933,7 @@ export class InboundService {
   async handleException(id: string, dto: HandleExceptionDto) {
     const ex = await this.prisma.wmsException.findUnique({ where: { id } });
     if (!ex) throw new NotFoundException('异常记录不存在');
+    this.dataScope.assertOwner(ex.ownerId);
 
     const wf = await this.workflow.getInstanceByBusiness('WMS_EXCEPTION', id);
     if (wf.data && ['PENDING', 'IN_APPROVAL'].includes(wf.data.status)) {
@@ -1272,6 +1291,7 @@ export class InboundService {
       include: { lines: true },
     });
     if (!order) throw new NotFoundException('入库单不存在');
+    this.dataScope.assertOwner(order.ownerId);
     return order;
   }
 
@@ -1334,15 +1354,37 @@ export class InboundService {
   }
 
   private validateLocationForInbound(
-    location: { isActive: boolean; isLocked: boolean; remark?: string | null } | null,
-    sku: { isValuable?: boolean | null },
-  ): asserts location is { isActive: boolean; isLocked: boolean; remark?: string | null } {
+    location: {
+      isActive: boolean;
+      isLocked: boolean;
+      remark?: string | null;
+      compartment?: {
+        temperatureType?: string | null;
+        storageType?: string | null;
+      } | null;
+    } | null,
+    sku: {
+      isValuable?: boolean | null;
+      temperatureManaged?: boolean | null;
+      temperatureControlType?: string | null;
+      storageType?: string | null;
+    },
+  ): asserts location is {
+    isActive: boolean;
+    isLocked: boolean;
+    remark?: string | null;
+    compartment?: {
+      temperatureType?: string | null;
+      storageType?: string | null;
+    } | null;
+  } {
     if (!location) {
       throw new BadRequestException('库位不存在');
     }
     try {
       assertLocationUsable(location.isActive, location.isLocked);
       assertLocationAcceptsSku(location.remark, { isValuable: sku.isValuable ?? false });
+      assertTemperatureMatch(sku, location.compartment);
     } catch (e) {
       throw new BadRequestException(e instanceof Error ? e.message : '库位不可用');
     }

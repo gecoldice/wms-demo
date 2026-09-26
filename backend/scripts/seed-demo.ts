@@ -1,18 +1,8 @@
-﻿const BASE = process.env.API_BASE ?? 'http://localhost:3000/api';
-
-async function api<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
-  const res = await fetch(`${BASE}${path}`, {
-    method,
-    headers: { 'Content-Type': 'application/json' },
-    body: body ? JSON.stringify(body) : undefined,
-  });
-  const text = await res.text();
-  if (!res.ok) throw new Error(`${method} ${path} -> ${res.status}: ${text}`);
-  return JSON.parse(text) as T;
-}
+﻿import { api, login } from './http';
 
 async function main() {
   console.log('=== WMS Master Demo Seed ===');
+  await login();
   let ownerRes = await api<{ data: { id: string; code: string }[] }>('/owners');
   let owner = ownerRes.data.find((o) => o.code === 'OWN_A');
   if (!owner) {
@@ -43,6 +33,14 @@ async function main() {
       warehouseId: warehouse.id, code: 'A1', name: 'A1仓间',
     })).data;
     console.log('Created compartment: A1');
+  }
+  let frozen = compartments.data.find((c) => c.code === 'A1-FRZ');
+  if (!frozen) {
+    frozen = (await api<{ data: { id: string; code: string } }>('/compartments', 'POST', {
+      warehouseId: warehouse.id, code: 'A1-FRZ', name: 'A1冷冻仓间',
+      temperatureType: '冷冻', storageType: '冷冻',
+    })).data;
+    console.log('Created compartment: A1-FRZ (冷冻)');
   }
   const zoneList = await api<{ data: { id: string; compartmentId: string; zoneType: string }[] }>(`/zones?compartmentId=${compartment.id}`);
   let zone = zoneList.data.find((z) => z.zoneType === '存储区');

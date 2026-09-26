@@ -100,6 +100,7 @@ export const navTree: NavItem[] = [
         leaf("PDA收货", "/pda/receive", <MobileOutlined />, "inbound.receive.execute"),
       ]),
       leaf("出库", "/outbound", <ExportOutlined />, "outbound.order.view"),
+      leaf("出库复核", "/outbound", <AuditOutlined />, "outbound.verify.execute"),
       group("inventory-group", "库存", <SearchOutlined />, [
         leaf("实时库存", "/inventory/query", <SearchOutlined />, "inventory.view"),
         leaf("库存账本", "/inventory/transactions", <SwapOutlined />, "inventory.view"),

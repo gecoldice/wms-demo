@@ -1,16 +1,6 @@
-const BASE = '/api';
+import { apiRequest } from '../../auth/api';
 
-async function request<T>(path: string, options?: RequestInit): Promise<T> {
-  const res = await fetch(`${BASE}${path}`, {
-    headers: { 'Content-Type': 'application/json', ...options?.headers },
-    ...options,
-  });
-  if (!res.ok) {
-    const err = await res.text();
-    throw new Error(`${res.status} ${path}: ${err}`);
-  }
-  return res.json();
-}
+const request = apiRequest;
 
 function toQuery(params: Record<string, string | number | undefined>): string {
   const q = new URLSearchParams();

@@ -14,10 +14,12 @@ import {
 } from 'antd';
 import { Link, useParams } from 'react-router-dom';
 import { ConfirmButton, VerifyActionButton } from '../../components/ActionIconButtons';
+import { useAuth } from '../../auth/AuthContext';
 import { masterApi, type Location } from '../master/api';
 import { outboundApi, type OutboundOrder, type PickListItem, type PickTask } from './api';
 
 export default function PickPage() {
+  const { can } = useAuth();
   const { id } = useParams<{ id: string }>();
   const [form] = Form.useForm();
   const [order, setOrder] = useState<OutboundOrder | null>(null);
@@ -140,7 +142,7 @@ export default function PickPage() {
           </Tag>
           <Link to="/outbound">返回列表</Link>
           <ConfirmButton size="small" title="打印拣货单" onClick={showPickList} />
-          {order.status === 'PICKED' && (
+          {order.status === 'PICKED' && can('outbound.verify.execute') && (
             <Link to={`/outbound/${order.id}/verify`}>
               <VerifyActionButton title="去复核" size="small" />
             </Link>

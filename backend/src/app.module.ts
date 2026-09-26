@@ -1,6 +1,9 @@
 ﻿import { Module } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
 import { PrismaModule } from './prisma/prisma.module';
 import { AuthModule } from './auth/auth.module';
+import { JwtAuthGuard } from './auth/jwt-auth.guard';
+import { PermissionsGuard } from './auth/permissions.guard';
 import { SystemModule } from './system/system.module';
 import { WorkflowModule } from './workflow/workflow.module';
 import { MasterModule } from './master/master.module';
@@ -31,5 +34,9 @@ import { HealthController } from './common/health.controller';
     ProcurementModule,
   ],
   controllers: [HealthController],
+  providers: [
+    { provide: APP_GUARD, useClass: JwtAuthGuard },
+    { provide: APP_GUARD, useClass: PermissionsGuard },
+  ],
 })
 export class AppModule {}

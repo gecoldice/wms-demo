@@ -1,15 +1,6 @@
-const BASE = '/api';
+import { apiRequest } from '../../auth/api';
 
-async function request<T>(path: string, options?: RequestInit): Promise<T> {
-  const headers: Record<string, string> = { ...(options?.headers as Record<string, string>) };
-  if (!headers['Content-Type']) headers['Content-Type'] = 'application/json';
-  const res = await fetch(`${BASE}${path}`, { ...options, headers });
-  if (!res.ok) {
-    const err = await res.text();
-    throw new Error(`${res.status} ${path}: ${err}`);
-  }
-  return res.json();
-}
+const request = apiRequest;
 
 export interface FeeCatalogItem {
   id: string;

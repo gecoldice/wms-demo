@@ -9,10 +9,12 @@ import {
 } from 'antd';
 import { Link, useParams } from 'react-router-dom';
 import { ConfirmButton, ShipButton } from '../../components/ActionIconButtons';
+import { useAuth } from '../../auth/AuthContext';
 import { masterApi, type Location } from '../master/api';
 import { outboundApi, type OutboundOrder, type PickTask } from './api';
 
 export default function VerifyPage() {
+  const { can } = useAuth();
   const { id } = useParams<{ id: string }>();
   const [order, setOrder] = useState<OutboundOrder | null>(null);
   const [locations, setLocations] = useState<Location[]>([]);
@@ -131,13 +133,15 @@ export default function VerifyPage() {
       </Typography.Paragraph>
 
       <Space style={{ marginBottom: 16 }}>
-        <ConfirmButton
-          title="一键复核全部"
-          loading={loading}
-          disabled={!unverified.length || order.status !== 'PICKED'}
-          onClick={verifyAll}
-        />
-        {order.status === 'VERIFIED' && (
+        {can('outbound.verify.execute') && (
+          <ConfirmButton
+            title="一键复核全部"
+            loading={loading}
+            disabled={!unverified.length || order.status !== 'PICKED'}
+            onClick={verifyAll}
+          />
+        )}
+        {order.status === 'VERIFIED' && can('outbound.ship.confirm') && (
           <ShipButton title="确认出库（扣库存）" loading={loading} onClick={confirmShip} />
         )}
       </Space>
@@ -166,7 +170,7 @@ export default function VerifyPage() {
           {
             title: '操作',
             render: (_: unknown, r: PickTask) =>
-              !verifiedIds.has(r.id) ? (
+              !verifiedIds.has(r.id) && can('outbound.verify.execute') ? (
                 <ConfirmButton
                   size="small"
                   loading={loading}

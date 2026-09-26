@@ -7,6 +7,7 @@
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.module';
+import { DataScopeService } from '../auth/data-scope.service';
 import {
   INVENTORY_SERVICE,
   InventoryService,
@@ -45,11 +46,13 @@ export class StocktakeService {
     private readonly prisma: PrismaService,
     @Inject(INVENTORY_SERVICE)
     private readonly inventory: InventoryService,
+    private readonly dataScope: DataScopeService,
   ) {}
 
   async list(query: StocktakeListQueryDto) {
-    const where: Prisma.StocktakeWhereInput = {};
-    if (query.ownerId) where.ownerId = query.ownerId;
+    const where: Prisma.StocktakeWhereInput = {
+      ...this.dataScope.ownerWhere(query.ownerId),
+    };
     if (query.status) where.status = query.status;
     if (query.type) where.type = query.type;
 
@@ -70,6 +73,7 @@ export class StocktakeService {
   }
 
   async create(dto: CreateStocktakeDto) {
+    this.dataScope.assertOwner(dto.ownerId);
     const owner = await this.prisma.owner.findUnique({
       where: { id: dto.ownerId },
     });
@@ -459,6 +463,7 @@ export class StocktakeService {
       },
     });
     if (!row) throw new NotFoundException('盘点单不存在');
+    this.dataScope.assertOwner(row.ownerId);
 
     const enrichedLines = await Promise.all(
       row.lines.map(async (line) => {
@@ -483,6 +488,7 @@ export class StocktakeService {
       include: { lines: true, adjustments: true },
     }).then((row) => {
       if (!row) throw new NotFoundException('盘点单不存在');
+      this.dataScope.assertOwner(row.ownerId);
       return row;
     });
   }

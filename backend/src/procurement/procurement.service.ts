@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.module';
+import { DataScopeService } from '../auth/data-scope.service';
 import { WorkflowService } from '../workflow/workflow.service';
 import { EmailService } from './email.service';
 import {
@@ -50,11 +51,17 @@ export class ProcurementService {
     private readonly prisma: PrismaService,
     private readonly email: EmailService,
     private readonly workflow: WorkflowService,
+    private readonly dataScope: DataScopeService,
   ) {}
 
   private async defaultOwnerId() {
-    const owner = await this.prisma.owner.findFirst({ orderBy: { code: 'asc' } });
+    const ids = this.dataScope.allowedOwnerIds();
+    const owner = await this.prisma.owner.findFirst({
+      where: ids ? { id: { in: ids } } : undefined,
+      orderBy: { code: 'asc' },
+    });
     if (!owner) throw new BadRequestException('系统中尚无客户/货主，请先在客户档案中创建客户');
+    this.dataScope.assertOwner(owner.id);
     return owner.id;
   }
 
@@ -190,6 +197,7 @@ export class ProcurementService {
   private async findCategory(id: string) {
     const row = await this.prisma.materialCategory.findUnique({ where: { id } });
     if (!row) throw new NotFoundException(`Category ${id} not found`);
+    this.dataScope.assertOwner(row.ownerId);
     return row;
   }
 
@@ -231,6 +239,7 @@ export class ProcurementService {
       },
     });
     if (!m) throw new NotFoundException(`Material ${id} not found`);
+    this.dataScope.assertOwner(m.ownerId);
     return this.enrichMaterial(m);
   }
 

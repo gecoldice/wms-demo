@@ -41,6 +41,7 @@ import {
   UpdateSupplierProfileDto,
 } from './dto/supplier-profile.dto';
 import { CreateSkuDto, UpdateSkuDto } from './dto/sku.dto';
+import { RequirePermissions } from '../auth/require-permissions.decorator';
 import {
   CreateUnitDefinitionDto,
   UpdateUnitDefinitionDto,
@@ -301,6 +302,7 @@ export class MasterController {
   }
 
   @Get('skus')
+  @RequirePermissions('master.sku.view')
   async listSkus(
     @Query('ownerId') ownerId?: string,
     @Query('materialNo') materialNo?: string,
@@ -334,16 +336,19 @@ export class MasterController {
   }
 
   @Get('skus/:id')
+  @RequirePermissions('master.sku.view')
   async getSku(@Param('id') id: string) {
     return { data: await this.master.getSku(id) };
   }
 
   @Post('skus')
+  @RequirePermissions('master.sku.edit')
   async createSku(@Body() dto: CreateSkuDto) {
     return { data: await this.master.createSku(dto) };
   }
 
   @Put('skus/:id')
+  @RequirePermissions('master.sku.edit')
   async updateSku(@Param('id') id: string, @Body() dto: UpdateSkuDto) {
     return { data: await this.master.updateSku(id, dto) };
   }

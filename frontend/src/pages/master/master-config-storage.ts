@@ -1,4 +1,11 @@
+import { getToken } from '../../auth/api';
+
 const API_BASE = '/api/master-config';
+
+function authHeaders(): Record<string, string> {
+  const token = getToken();
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
 
 const MASTER_CONFIG_PREFIXES = [
   'product-category-',
@@ -64,7 +71,10 @@ async function flushMasterConfigSync(): Promise<void> {
       try {
         await fetch(`${API_BASE}/${encodeURIComponent(key)}`, {
           method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            ...(getToken() ? { Authorization: `Bearer ${getToken()}` } : {}),
+          },
           body: JSON.stringify({ value: parseStoredValue(raw) }),
         });
       } catch {
@@ -82,7 +92,7 @@ async function flushMasterConfigSync(): Promise<void> {
 /** 应用启动时从数据库恢复主数据配置到 localStorage */
 export async function bootstrapMasterConfig(): Promise<void> {
   try {
-    const res = await fetch(API_BASE);
+    const res = await fetch(API_BASE, { headers: authHeaders() });
     if (!res.ok) return;
     const json = (await res.json()) as { data?: Record<string, unknown> };
     const serverData = json.data ?? {};
@@ -93,7 +103,7 @@ export async function bootstrapMasterConfig(): Promise<void> {
       if (Object.keys(localEntries).length === 0) return;
       await fetch(`${API_BASE}/bulk`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify({ entries: localEntries }),
       });
       return;

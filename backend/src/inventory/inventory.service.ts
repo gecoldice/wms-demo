@@ -1,11 +1,13 @@
 ﻿import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma, Inventory } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.module';
+import { DataScopeService } from '../auth/data-scope.service';
 import { InventoryAdjustDto } from './dto/inventory-adjust.dto';
 import { TitleTransferDto } from './dto/title-transfer.dto';
 import {
@@ -39,6 +41,7 @@ export class InventoryServiceImpl extends InventoryService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly goodsStatus: GoodsStatusValidator,
+    private readonly dataScope: DataScopeService,
   ) {
     super();
   }
@@ -47,6 +50,7 @@ export class InventoryServiceImpl extends InventoryService {
     const page = dto.page ?? 1;
     const pageSize = Math.min(dto.pageSize ?? 20, 200);
     const where = this.buildQueryWhere(dto);
+    Object.assign(where, this.dataScope.ownerWhere(dto.ownerId));
 
     const [total, rows] = await Promise.all([
       this.prisma.inventory.count({ where }),
@@ -78,7 +82,7 @@ export class InventoryServiceImpl extends InventoryService {
     const page = dto.page ?? 1;
     const pageSize = Math.min(dto.pageSize ?? 20, 200);
     const where: Prisma.InventoryTransactionWhereInput = {
-      ownerId: dto.ownerId,
+      ...this.dataScope.ownerWhere(dto.ownerId),
     };
     if (dto.inventoryId) where.inventoryId = dto.inventoryId;
     if (dto.txnType) where.txnType = dto.txnType;
@@ -365,20 +369,137 @@ export class InventoryServiceImpl extends InventoryService {
   }
 
   async adjustFromDto(dto: InventoryAdjustDto) {
+    this.dataScope.assertOwner(dto.ownerId);
     return this.adjust(dto.inventoryId, dto.qtyDelta, {
       ownerId: dto.ownerId,
       refType: dto.refType ?? 'ADJUSTMENT',
       refId: dto.refId ?? dto.inventoryId,
       refLineId: dto.refLineId,
-      operatorId: dto.operatorId,
+      operatorId: dto.operatorId ?? this.dataScope.actorId(),
       idempotencyKey: dto.idempotencyKey,
       remark: dto.remark,
       reasonCode: dto.reasonCode,
     });
   }
 
+  async freezeInventory(dto: {
+    ownerId: string;
+    inventoryId: string;
+    remark?: string;
+    idempotencyKey?: string;
+  }) {
+    return this.setFrozenStatus(dto, 'BLOCK', 'FREEZE');
+  }
+
+  async unfreezeInventory(dto: {
+    ownerId: string;
+    inventoryId: string;
+    remark?: string;
+    idempotencyKey?: string;
+  }) {
+    return this.setFrozenStatus(dto, 'GOOD', 'UNFREEZE');
+  }
+
+  private async setFrozenStatus(
+    dto: {
+      ownerId: string;
+      inventoryId: string;
+      remark?: string;
+      idempotencyKey?: string;
+    },
+    targetStatus: string,
+    action: 'FREEZE' | 'UNFREEZE',
+  ) {
+    this.dataScope.assertOwner(dto.ownerId);
+    const key = dto.idempotencyKey ?? `${action.toLowerCase()}-${dto.inventoryId}`;
+    const existing = await this.findTxnByIdempotency(key);
+    if (existing) return { transactionId: existing.id };
+
+    return this.prisma.$transaction(async (tx) => {
+      const row = await this.getInventoryForOwner(tx, dto.inventoryId, dto.ownerId);
+      if (row.goodsStatusCode === targetStatus) {
+        const txn = await this.writeTransaction(tx, {
+          ownerId: row.ownerId,
+          inventoryId: row.id,
+          txnType: action,
+          qtyDelta: DECIMAL_ZERO,
+          qtyBefore: row.qty,
+          qtyAfter: row.qty,
+          locationIdFrom: row.locationId,
+          goodsStatusBefore: row.goodsStatusCode,
+          goodsStatusAfter: targetStatus,
+          ctx: {
+            ownerId: row.ownerId,
+            refType: action,
+            refId: row.id,
+            operatorId: this.dataScope.actorId(),
+            idempotencyKey: key,
+            remark: dto.remark,
+          },
+        });
+        return { transactionId: txn.id };
+      }
+      await this.goodsStatus.validate(targetStatus);
+      const nextHash = buildInventoryKeyHash({
+        ownerId: row.ownerId,
+        locationId: row.locationId,
+        ownerMaterialNo: row.ownerMaterialNo,
+        batchNo: row.batchNo,
+        goodsStatusCode: targetStatus,
+        customerOrderNo: row.customerOrderNo,
+        cartonNo: row.cartonNo,
+        palletBarcode: row.palletBarcode,
+        pidNo: row.pidNo,
+        bondedType: row.bondedType,
+        purchaseOrderNo: row.purchaseOrderNo,
+        factoryCode: row.factoryCode,
+        accountingNo: row.accountingNo,
+      });
+      const updated = await tx.inventory.update({
+        where: { id: row.id },
+        data: {
+          goodsStatusCode: targetStatus,
+          inventoryKeyHash: nextHash,
+          version: { increment: 1 },
+        },
+      });
+      await tx.inventoryFreezeLog.create({
+        data: {
+          inventoryId: row.id,
+          ownerId: row.ownerId,
+          warehouseId: row.warehouseId,
+          reason: dto.remark ?? action,
+          sourceType: 'INVENTORY',
+          sourceId: row.id,
+          action,
+          operatorId: this.dataScope.actorId(),
+        },
+      });
+      const txn = await this.writeTransaction(tx, {
+        ownerId: row.ownerId,
+        inventoryId: row.id,
+        txnType: action,
+        qtyDelta: DECIMAL_ZERO,
+        qtyBefore: row.qty,
+        qtyAfter: updated.qty,
+        locationIdFrom: row.locationId,
+        goodsStatusBefore: row.goodsStatusCode,
+        goodsStatusAfter: targetStatus,
+        ctx: {
+          ownerId: row.ownerId,
+          refType: action,
+          refId: row.id,
+          operatorId: this.dataScope.actorId(),
+          idempotencyKey: key,
+          remark: dto.remark,
+        },
+      });
+      return { transactionId: txn.id };
+    });
+  }
+
   private buildQueryWhere(dto: InventoryQueryDto): Prisma.InventoryWhereInput {
-    const where: Prisma.InventoryWhereInput = { ownerId: dto.ownerId };
+    const where: Prisma.InventoryWhereInput = {};
 
     const eq = (field: keyof Prisma.InventoryWhereInput, val?: string) => {
       if (val?.trim()) (where as Record<string, unknown>)[field] = val.trim();
@@ -660,7 +781,7 @@ export class InventoryServiceImpl extends InventoryService {
       throw new NotFoundException('库存记录不存在');
     }
     if (row.ownerId !== ownerId) {
-      throw new BadRequestException('多货主隔离：无权操作该货主库存');
+      throw new ForbiddenException('超出货主数据范围');
     }
     return row;
   }
@@ -678,10 +799,12 @@ export class InventoryServiceImpl extends InventoryService {
   }
 
   async listTitleTransfers(ownerId?: string) {
+    const filter = this.dataScope.ownerWhere(ownerId);
+    const ownerClause = filter.ownerId
+      ? { OR: [{ fromOwnerId: filter.ownerId }, { toOwnerId: filter.ownerId }] }
+      : undefined;
     return this.prisma.titleTransfer.findMany({
-      where: ownerId
-        ? { OR: [{ fromOwnerId: ownerId }, { toOwnerId: ownerId }] }
-        : undefined,
+      where: ownerClause,
       include: {
         fromOwner: true,
         toOwner: true,
@@ -694,6 +817,7 @@ export class InventoryServiceImpl extends InventoryService {
   }
 
   async transferTitle(dto: TitleTransferDto) {
+    this.dataScope.assertOwners([dto.fromOwnerId, dto.toOwnerId]);
     if (dto.fromOwnerId === dto.toOwnerId) {
       throw new BadRequestException('转出货主与转入货主不能相同');
     }
