@@ -1,6 +1,7 @@
 ﻿import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Inject,
   Injectable,
   NotFoundException,
@@ -48,10 +49,29 @@ function dec(n: Prisma.Decimal | number): number {
   return typeof n === 'number' ? n : n.toNumber();
 }
 
+const CLAIMED_BY_OTHER = '任务已被他人领取';
+
+const pickTaskInclude = {
+  inventory: {
+    include: {
+      location: { select: { id: true, code: true } },
+      sku: {
+        select: {
+          id: true,
+          barcode: true,
+          nameCn: true,
+          companyMaterialNo: true,
+          materialNo: true,
+        },
+      },
+    },
+  },
+} satisfies Prisma.PickTaskInclude;
+
 type OutboundWithLines = Prisma.OutboundOrderGetPayload<{
   include: {
     lines: { include: { sku: true } };
-    pickTasks: true;
+    pickTasks: { include: typeof pickTaskInclude };
     verifyRecords: true;
     owner: { select: { id: true; code: true; name: true } };
     customer: { select: { id: true; code: true; name: true } };
@@ -466,6 +486,75 @@ export class OutboundService {
     };
   }
 
+  async claim(id: string, operatorId: string) {
+    const order = await this.getOrderOrThrow(id);
+    this.assertStatus(
+      order,
+      [
+        OutboundOrderStatus.PICK_PENDING,
+        OutboundOrderStatus.SHORTAGE,
+        OutboundOrderStatus.PICKING,
+      ],
+      '领取拣货任务',
+    );
+    if (order.lockedBy && order.lockedBy !== operatorId) {
+      throw new ConflictException(CLAIMED_BY_OTHER);
+    }
+
+    const nextStatus =
+      order.status === OutboundOrderStatus.PICK_PENDING
+        ? OutboundOrderStatus.PICKING
+        : order.status;
+
+    const updated = await this.prisma.outboundOrder.updateMany({
+      where: {
+        id,
+        OR: [{ lockedBy: null }, { lockedBy: operatorId }],
+        status: {
+          in: [
+            OutboundOrderStatus.PICK_PENDING,
+            OutboundOrderStatus.SHORTAGE,
+            OutboundOrderStatus.PICKING,
+          ],
+        },
+      },
+      data: {
+        lockedBy: operatorId,
+        lockedAt: new Date(),
+        status: nextStatus,
+        version: { increment: 1 },
+      },
+    });
+    if (updated.count === 0) {
+      throw new ConflictException(CLAIMED_BY_OTHER);
+    }
+    return this.getOrder(id);
+  }
+
+  /** 按拣货任务（或出库单）认领整单；冲突返回 403 以匹配作业任务 claim */
+  async claimWorkTask(taskOrOrderId: string, operatorId: string) {
+    const task = await this.prisma.pickTask.findUnique({
+      where: { id: taskOrOrderId },
+      select: { outboundOrderId: true },
+    });
+    const orderId = task?.outboundOrderId ?? taskOrOrderId;
+    const order = await this.prisma.outboundOrder.findUnique({
+      where: { id: orderId },
+      select: { id: true },
+    });
+    if (!order) {
+      throw new NotFoundException('作业任务不存在');
+    }
+    try {
+      return await this.claim(order.id, operatorId);
+    } catch (e) {
+      if (e instanceof ConflictException) {
+        throw new ForbiddenException(e.message);
+      }
+      throw e;
+    }
+  }
+
   async pick(id: string, dto: PickOutboundDto) {
     const order = await this.getOrderOrThrow(id);
     this.assertStatus(
@@ -477,6 +566,7 @@ export class OutboundService {
       ],
       '拣货',
     );
+    this.assertNotHeldByOther(order, dto.operatorId);
     if (!dto.tasks?.length) {
       throw new BadRequestException('拣货任务不能为空');
     }
@@ -650,7 +740,9 @@ export class OutboundService {
     const skuMatch =
       inv.sku.barcode === dto.skuBarcode ||
       inv.ownerMaterialNo === dto.skuBarcode ||
-      inv.sku.companyMaterialNo === dto.skuBarcode;
+      inv.sku.companyMaterialNo === dto.skuBarcode ||
+      inv.sku.materialNo === dto.skuBarcode ||
+      (!!inv.cartonNo && inv.cartonNo === dto.skuBarcode);
     if (!skuMatch) {
       await this.createExceptionRecord({
         ownerId: order.ownerId,
@@ -696,6 +788,7 @@ export class OutboundService {
     if (!dto.records?.length) {
       throw new BadRequestException('复核记录不能为空');
     }
+    this.assertPickVerifySoD(order, dto.operatorId);
 
     await this.prisma.$transaction(async (tx) => {
       for (const rec of dto.records) {
@@ -923,7 +1016,7 @@ export class OutboundService {
       where: { id },
       include: {
         lines: { include: { sku: true } },
-        pickTasks: true,
+        pickTasks: { include: pickTaskInclude },
         verifyRecords: true,
         owner: { select: { id: true, code: true, name: true } },
         customer: { select: { id: true, code: true, name: true } },
@@ -946,6 +1039,31 @@ export class OutboundService {
       throw new BadRequestException(
         `出库单状态 ${order.status} 不允许${action}`,
       );
+    }
+  }
+
+  private assertNotHeldByOther(
+    order: { lockedBy?: string | null },
+    operatorId?: string,
+  ) {
+    if (order.lockedBy && operatorId && order.lockedBy !== operatorId) {
+      throw new ConflictException(CLAIMED_BY_OTHER);
+    }
+  }
+
+  private assertPickVerifySoD(
+    order: { pickTasks: Array<{ operatorId?: string | null }> },
+    operatorId?: string,
+  ) {
+    if (process.env.WMS_SOD_PICK_VERIFY === 'false') return;
+    if (!operatorId) return;
+    const pickers = new Set(
+      order.pickTasks
+        .map((t) => t.operatorId)
+        .filter((id): id is string => !!id),
+    );
+    if (pickers.has(operatorId)) {
+      throw new ForbiddenException('拣货与复核须为不同人员');
     }
   }
 }

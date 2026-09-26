@@ -351,6 +351,7 @@ export const MENU_DEFS: Array<{
       { key: 'inbound', name: '入库单', path: '/inbound', permissionCode: 'inbound.order.view' },
       { key: 'putaway', name: '上架任务', path: '/putaway', permissionCode: 'inbound.putaway.execute' },
       { key: 'pda-receive', name: 'PDA收货', path: '/pda/receive', permissionCode: 'inbound.receive.execute' },
+      { key: 'pda-pick', name: 'PDA拣货', path: '/pda/pick', permissionCode: 'outbound.pick.execute' },
       { key: 'outbound', name: '出库', path: '/outbound', permissionCode: 'outbound.order.view' },
       { key: 'inventory-query', name: '实时库存', path: '/inventory/query', permissionCode: 'inventory.view' },
       { key: 'inventory-adjust', name: '盘点调账', path: '/inventory/adjust', permissionCode: 'inventory.adjust' },

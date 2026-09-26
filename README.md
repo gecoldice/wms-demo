@@ -30,7 +30,7 @@ npm install
 npm run dev
 ```
 
-浏览器：http://localhost:5173
+浏览器：http://localhost:5180
 
 ## 文档
 - docs/01-06 业务定稿

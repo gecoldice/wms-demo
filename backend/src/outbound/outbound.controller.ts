@@ -2,11 +2,13 @@
   Body,
   Controller,
   Get,
+  HttpCode,
   Param,
   Post,
   Query,
 } from '@nestjs/common';
 import {
+  ClaimOutboundDto,
   ConfirmShipDto,
   CreateOutboundOrderDto,
   HandleOutboundExceptionDto,
@@ -68,6 +70,18 @@ export class OutboundController {
   @Get('outbound-orders/:id/pick-list')
   printPickList(@Param('id') id: string) {
     return this.outboundService.printPickList(id);
+  }
+
+  @Post('outbound-orders/:id/claim')
+  claim(@Param('id') id: string, @Body() body: ClaimOutboundDto) {
+    return this.outboundService.claim(id, body.operatorId);
+  }
+
+  /** PDA 认领作业任务：与本地 work-tasks claim 对齐（id 为拣货任务或出库单） */
+  @Post('work-tasks/:id/claim')
+  @HttpCode(201)
+  claimWorkTask(@Param('id') id: string, @Body() body: ClaimOutboundDto) {
+    return this.outboundService.claimWorkTask(id, body.operatorId);
   }
 
   @Post('outbound-orders/:id/pick')

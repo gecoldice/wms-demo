@@ -98,6 +98,7 @@ export const navTree: NavItem[] = [
         leaf("入库单", "/inbound", <ImportOutlined />, "inbound.order.view"),
         leaf("上架任务", "/putaway", <UploadOutlined />, "inbound.putaway.execute"),
         leaf("PDA收货", "/pda/receive", <MobileOutlined />, "inbound.receive.execute"),
+        leaf("PDA拣货", "/pda/pick", <MobileOutlined />, "outbound.pick.execute"),
       ]),
       leaf("出库", "/outbound", <ExportOutlined />, "outbound.order.view"),
       group("inventory-group", "库存", <SearchOutlined />, [
@@ -178,6 +179,7 @@ export const implementedPaths = new Set([
   "/outbound",
   "/stocktake",
   "/pda/receive",
+  "/pda/pick",
 ]);
 
 export function filterNavTree(

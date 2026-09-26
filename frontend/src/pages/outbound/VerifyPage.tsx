@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
+  Alert,
   Card,
   Space,
   Table,
@@ -9,25 +10,24 @@ import {
 } from 'antd';
 import { Link, useParams } from 'react-router-dom';
 import { ConfirmButton, ShipButton } from '../../components/ActionIconButtons';
-import { masterApi, type Location } from '../master/api';
+import { useAuth } from '../../auth/AuthContext';
 import { outboundApi, type OutboundOrder, type PickTask } from './api';
 
 export default function VerifyPage() {
   const { id } = useParams<{ id: string }>();
+  const { user } = useAuth();
   const [order, setOrder] = useState<OutboundOrder | null>(null);
-  const [locations, setLocations] = useState<Location[]>([]);
   const [loading, setLoading] = useState(false);
-
-  const locationMap = useMemo(() => {
-    const m = new Map<string, string>();
-    for (const l of locations) m.set(l.id, l.code);
-    return m;
-  }, [locations]);
 
   const verifiedIds = useMemo(
     () => new Set(order?.verifyRecords?.map((v) => v.pickTaskId) ?? []),
     [order],
   );
+
+  const selfPicked = useMemo(() => {
+    if (!user?.id || !order?.pickTasks) return false;
+    return order.pickTasks.some((t) => t.operatorId === user.id);
+  }, [order, user?.id]);
 
   async function refresh() {
     if (!id) return;
@@ -37,28 +37,41 @@ export default function VerifyPage() {
 
   useEffect(() => {
     if (!id) return;
-    Promise.all([outboundApi.getOrder(id), masterApi.listLocations()])
-      .then(([o, loc]) => {
+    let cancelled = false;
+    outboundApi
+      .getOrder(id)
+      .then((o) => {
+        if (cancelled) return;
         setOrder(o.data);
-        setLocations(loc.data);
         if (o.data.status !== 'PICKED' && o.data.status !== 'VERIFIED') {
           message.warning('当前状态不可复核，请先完成拣货');
         }
       })
       .catch((e) => message.error(String(e)));
+    return () => {
+      cancelled = true;
+    };
   }, [id]);
+
+  function locationOf(task: PickTask): string {
+    return task.inventory?.location?.code ?? task.locationId.slice(0, 8);
+  }
 
   async function verifyTask(task: PickTask) {
     if (!id) return;
     setLoading(true);
     try {
-      await outboundApi.verify(id, [
-        {
-          pickTaskId: task.id,
-          verifiedQty: Number(task.qty),
-          idempotencyKey: `verify-${task.id}`,
-        },
-      ]);
+      await outboundApi.verify(
+        id,
+        [
+          {
+            pickTaskId: task.id,
+            verifiedQty: Number(task.qty),
+            idempotencyKey: `verify-${task.id}`,
+          },
+        ],
+        user?.id,
+      );
       message.success('复核成功');
       await refresh();
     } catch (e) {
@@ -86,6 +99,7 @@ export default function VerifyPage() {
           verifiedQty: Number(t.qty),
           idempotencyKey: `verify-${t.id}`,
         })),
+        user?.id,
       );
       message.success('全部复核完成');
       await refresh();
@@ -100,7 +114,7 @@ export default function VerifyPage() {
     if (!id) return;
     setLoading(true);
     try {
-      await outboundApi.confirmShip(id);
+      await outboundApi.confirmShip(id, user?.id);
       message.success('出库完成，库存已扣减');
       await refresh();
     } catch (e) {
@@ -130,11 +144,21 @@ export default function VerifyPage() {
         复核为必做环节 · 复核数量须与拣货数量一致，否则系统拦截
       </Typography.Paragraph>
 
+      {selfPicked ? (
+        <Alert
+          type="warning"
+          showIcon
+          message="拣货与复核须为不同人员"
+          description="当前账号参与过本单拣货，请更换复核员登录后再复核。"
+          style={{ marginBottom: 12 }}
+        />
+      ) : null}
+
       <Space style={{ marginBottom: 16 }}>
         <ConfirmButton
           title="一键复核全部"
           loading={loading}
-          disabled={!unverified.length || order.status !== 'PICKED'}
+          disabled={selfPicked || !unverified.length || order.status !== 'PICKED'}
           onClick={verifyAll}
         />
         {order.status === 'VERIFIED' && (
@@ -150,8 +174,7 @@ export default function VerifyPage() {
         columns={[
           {
             title: '库位',
-            render: (_: unknown, r: PickTask) =>
-              locationMap.get(r.locationId) ?? r.locationId.slice(0, 8),
+            render: (_: unknown, r: PickTask) => locationOf(r),
           },
           { title: '拣货量', dataIndex: 'qty' },
           {
@@ -166,7 +189,7 @@ export default function VerifyPage() {
           {
             title: '操作',
             render: (_: unknown, r: PickTask) =>
-              !verifiedIds.has(r.id) ? (
+              !verifiedIds.has(r.id) && !selfPicked ? (
                 <ConfirmButton
                   size="small"
                   loading={loading}
