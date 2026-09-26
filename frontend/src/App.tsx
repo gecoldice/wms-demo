@@ -137,7 +137,7 @@ export default function App() {
                 <Route
                   key={r.path}
                   path={r.path}
-                  element={<PlaceholderPage title={r.label} path={r.path} />}
+                  element={<PlaceholderPage title={r.label} />}
                 />
               ))}
             </Route>
